@@ -6,9 +6,29 @@ Instead of rewarding content consumption, it asks the learner to explain, write,
 
 ## Current status
 
-Solo Master has a verified Java 21 / Spring Boot foundation with a deterministic quality gate (`scripts/verify.sh`), CI, and security scanning. Learning features have not been implemented yet.
+Open **Today** for a ten-minute English lesson about databases. Start with a warm-up, then practise for seven sessions with worked examples, feedback and typing. **Course** shows progress, independent checks and a prepared follow-up. **Go further** lets you change a query on sample data. The learning pilot works without a model key.
 
-The initial subject is Java and Spring Boot (switched from C# and .NET; see ADR-0003 in `docs/dev/decisions.md`). The roadmap's first vertical slice is being re-targeted to Java; older planning documents still describe it in C# terms.
+The existing Research and Inbox pages remain available. Java and Spring Boot are the longer-term focus.
+
+## Using the pilot
+
+The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.
+
+**Notes** uses Markdown under `SoloMaster/Learning/Notes/` in the configured Obsidian vault. Set `SOLOMASTER_VAULT_PATH` or use the existing Research configuration. Keep generated filenames when editing in Obsidian. Mark suggestions with `#next-week`. A conflicting save offers to keep both versions. Copy your draft if the vault is unavailable.
+
+**Vocabulary** accepts entries in the ignored, untracked `.scratch/language.md` file in this checkout. Git must be available. Each entry takes the form `- term | short reason | safe practice sentence`. Leave out chats, private code and sensitive information. Approve, edit or dismiss entries in batches. Only approved examples enter personal typing practice.
+
+## Backup and recovery
+
+The local SQLite file contains practice history, correction decisions and the Research queue. Use Python 3 to copy a trusted database to a new private file. The script checks integrity and refuses to replace an existing file. Preserve your vault and the private language log separately.
+
+```bash
+python3 scripts/snapshot.py solo-master.db /path/to/private/backup.db
+python3 scripts/snapshot.py /path/to/private/backup.db /path/to/private/restored.db
+SOLOMASTER_DB_PATH=/path/to/private/restored.db SOLOMASTER_PORT=8091 ./gradlew bootRun
+```
+
+Check the restored copy before using it as your active database. Keep backups private and outside the project. A synced vault can share them with your other devices.
 
 ## Working product hypothesis
 
@@ -20,7 +40,7 @@ The initial subject is Java and Spring Boot (switched from C# and .NET; see ADR-
 - Spring Boot with Spring MVC and Thymeleaf server-rendered pages
 - JUnit 5 and Spring Boot Test
 - Spotless with google-java-format
-- Proposed: SQLite for persistence; AI client library to be chosen in an ADR
+- SQLite, Spring JDBC and Flyway migrations
 - Local-first, single-user modular monolith
 
 ## Run it

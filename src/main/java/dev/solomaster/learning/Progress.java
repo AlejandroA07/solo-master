@@ -1,0 +1,144 @@
+package dev.solomaster.learning;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Progress comes from distinct activities. Only a fresh first check can be evidence. */
+record Progress(Course course, LocalDate today, List<Attempt> history) {
+  record Attempt(
+      int lesson,
+      String stage,
+      LocalDate day,
+      String answer,
+      boolean correct,
+      boolean helped,
+      int seconds,
+      int mistakes) {}
+
+  record Day(int id, String title, int percent, List<String> done) {}
+
+  record Skill(String name, int successes, LocalDate due) {}
+
+  record Typing(String name, int passages, int wpm, int mistakes) {}
+
+  record Summary(
+      LocalDate today,
+      LocalDate start,
+      int current,
+      boolean returning,
+      int percent,
+      List<Day> days,
+      List<Skill> skills,
+      String review,
+      List<String> gaps,
+      int missed,
+      List<Typing> typing) {}
+
+  static final Map<String, Integer> WEIGHTS =
+      Map.of("study", 30, "exercise", 40, "check", 20, "type", 10);
+
+  List<Attempt> attempts(int id, String stage) {
+    return history.stream().filter(a -> a.lesson() == id && a.stage().equals(stage)).toList();
+  }
+
+  private Day day(int id) {
+    var done =
+        history.stream()
+            .filter(a -> a.lesson() == id && a.correct())
+            .map(Attempt::stage)
+            .distinct()
+            .toList();
+    int percent = done.stream().mapToInt(s -> WEIGHTS.getOrDefault(s, 0)).sum();
+    return new Day(id, course.lesson(id).title(), percent, done);
+  }
+
+  private Typing typing(String stage, String name) {
+    var finished =
+        history.stream()
+            .filter(a -> a.stage().equals(stage) && a.correct() && a.seconds() > 0)
+            .toList();
+    int seconds = finished.stream().mapToInt(Attempt::seconds).sum();
+    int chars = finished.stream().mapToInt(a -> a.answer().length()).sum();
+    int wpm = seconds == 0 ? 0 : Math.round(chars * 12f / seconds);
+    return new Typing(
+        name, finished.size(), wpm, finished.stream().mapToInt(Attempt::mistakes).sum());
+  }
+
+  List<Skill> skills() {
+    Map<String, Skill> result = new LinkedHashMap<>();
+    for (int id = 1; id < course.lessons().size(); id++) {
+      var name = course.lesson(id).check().skill();
+      result.putIfAbsent(name, new Skill(name, 0, null));
+    }
+    for (var a : history) {
+      if (a.lesson() == 0 || !a.stage().equals("check") || a.helped()) continue;
+      String name = course.lesson(a.lesson()).check().skill();
+      var prior = result.get(name);
+      if (!a.correct()) {
+        result.put(name, new Skill(name, 0, a.day().plusDays(1)));
+      } else if (prior.successes() < 3 && (prior.due() == null || !a.day().isBefore(prior.due()))) {
+        int count = prior.successes() + 1;
+        result.put(name, new Skill(name, count, count == 3 ? null : a.day().plusDays(count)));
+      }
+    }
+    return List.copyOf(result.values());
+  }
+
+  Summary summary() {
+    List<Day> days = new ArrayList<>();
+    for (int i = 0; i < course.lessons().size(); i++) days.add(day(i));
+    int sum = 0;
+    int firstOpen = Course.DAYS + 1;
+    for (int i = 1; i <= Course.DAYS; i++) {
+      sum += days.get(i).percent();
+      if (firstOpen > Course.DAYS && days.get(i).percent() < 90) firstOpen = i;
+    }
+    var regular = history.stream().filter(a -> a.lesson() > 0).toList();
+    var last = regular.isEmpty() ? null : regular.getLast();
+    int current = today.isBefore(course.start()) ? 0 : firstOpen;
+    if (current != 0
+        && last != null
+        && last.day().equals(today)
+        && days.get(last.lesson()).percent() >= 90
+        && last.lesson() <= firstOpen) current = last.lesson();
+    boolean returning =
+        current != 0
+            && (last == null
+                ? today.isAfter(course.start())
+                : last.day().isBefore(today.minusDays(1)));
+    var gaps =
+        regular.stream()
+            .filter(a -> !a.correct() && a.stage().equals("check"))
+            .map(a -> course.lesson(a.lesson()).check().skill())
+            .distinct()
+            .toList();
+    var skills = skills();
+    int missed = 0;
+    for (int i = 0; i < Course.DAYS; i++) {
+      var date = course.start().plusDays(i);
+      if (date.isBefore(today) && regular.stream().noneMatch(a -> a.day().equals(date))) missed++;
+    }
+    String review =
+        skills.stream()
+            .filter(s -> s.due() != null && !s.due().isAfter(today))
+            .sorted(java.util.Comparator.comparing(Skill::due))
+            .map(Skill::name)
+            .findFirst()
+            .orElse("");
+    return new Summary(
+        today,
+        course.start(),
+        current,
+        returning,
+        Math.round(sum / (float) Course.DAYS),
+        days,
+        skills,
+        review,
+        gaps,
+        missed,
+        List.of(typing("type", "English"), typing("code", "SQL")));
+  }
+}

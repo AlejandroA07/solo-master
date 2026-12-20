@@ -1,0 +1,676 @@
+'use strict';
+
+const $ = (selector) => document.querySelector(selector);
+const main = $('main');
+const modal = $('dialog');
+let lesson, day, summary, currentPage, toastTimer;
+const paths = {
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  next: 'm9 6 6 6-6 6',
+  back: 'm15 6-6 6 6 6',
+  plus: 'M12 5v14M5 12h14',
+  close: 'M6 6l12 12M6 18 18 6',
+  study: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  exercise: 'm7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
+  check:
+    'M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 14l3 3 5-6',
+  type: 'M2 5h20v14H2zM5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8',
+  time: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  done: 'm5 12 4 4L19 6',
+  note: 'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M9 15l4-1 9-9-3-3-9 9z',
+  database: 'M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0v12a9 3.5 0 1 0 18 0V6M3 12a9 3.5 0 0 0 18 0',
+  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4',
+};
+const icon = (name) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+const escape = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const date = (iso, options = { day: 'numeric', month: 'short' }, offset = 0) => {
+  const d = new Date(iso.slice(0, 10) + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
+};
+const formatDay = (iso) => date(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+const labels = { study: 'Study', exercise: 'Practise', check: 'Quick check', type: 'Just type' };
+const minutes = { study: 3, exercise: 4, check: 2, type: 1 };
+const stages = () => (lesson.id === 7 ? ['check', 'study', 'exercise', 'type'] : Object.keys(labels));
+const nextStage = () => stages().find((key) => !day.done.includes(key)) || 'finish';
+const link = (stage, id = lesson.id) => '#' + stage + '/' + id;
+const period = (id) => (id === 0 ? 'Warm-up' : id === 8 ? 'Follow-up' : 'Day ' + id + ' of 7');
+const button = (text, to, style = 'primary') => `<a class="btn ${style}" href="${to}">${text}</a>`;
+const quickNote = () =>
+  `<button type="button" class="btn ghost" data-note>${icon('note')}Quick note</button>`;
+
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = message;
+  $('#toast').hidden = false;
+  toastTimer = setTimeout(() => ($('#toast').hidden = true), 3400);
+}
+
+async function api(route, body) {
+  const res = await fetch(
+    '/learning/api/' + route,
+    body === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Solo-Master': '1' },
+          body: JSON.stringify(body),
+        },
+  );
+  if (res.status === 409) return { conflict: await res.json() };
+  if (!res.ok)
+    throw new Error(
+      res.status === 400
+        ? 'Check your entry and try again.'
+        : 'Could not reach local storage. Please retry.',
+    );
+  const result = await res.text();
+  return result ? JSON.parse(result) : null;
+}
+
+function setSession(data) {
+  lesson = data;
+  summary = data.summary;
+  day = summary.days[data.id];
+}
+async function submit(stage, answer, seconds = 0, mistakes = 0) {
+  const id = lesson.id;
+  const feedback = await api('attempt', { lesson: id, stage, answer, seconds, mistakes });
+  const data = await api('session?lesson=' + id);
+  if (lesson.id === id) setSession(data);
+  return feedback;
+}
+function heading(title, sub) {
+  return `<div class="pageTitle"><div><h1 data-testid="home-heading">${escape(title)}</h1><p>${escape(sub)}</p></div>${quickNote()}</div>`;
+}
+function ring(value) {
+  return `<div class="ring" role="progressbar" aria-label="Daily goal" aria-valuenow="${value}" aria-valuemin="0" aria-valuemax="100">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/>
+    <circle class="arc" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="${value} 100" transform="rotate(-90 60 60)"/></svg>
+    <div><b>${value}%</b><span>Daily goal</span></div></div>`;
+}
+function courseCard() {
+  const start = summary.start;
+  return `<aside class="card course">
+    <div class="kicker">${icon('database')} Weekly course</div>
+    <h2>Database essentials</h2>
+    <p>${date(start)} – ${date(start, undefined, 6)}</p>
+    <div class="row small"><span>Course progress</span><strong>${summary.percent}%</strong></div>
+    <progress aria-label="Course progress" value="${summary.percent}" max="100"></progress>
+    <div class="days">${summary.days
+      .slice(1, 8)
+      .map(
+        (
+          d,
+        ) => `<a href="${link('day', d.id)}" class="${d.id === day.id ? 'chosen' : ''}" aria-label="${date(start, { weekday: 'long' }, d.id - 1)}, ${escape(d.title)}, ${d.percent}%">
+       ${date(start, { weekday: 'short' }, d.id - 1)}<b class="${d.percent === 100 ? 'complete' : ''}">${d.percent === 100 ? icon('done') : date(start, { day: 'numeric' }, d.id - 1)}</b></a>`,
+      )
+      .join('')}</div>
+    ${button('View course ' + icon('arrow'), '#week', 'soft')}</aside>`;
+}
+function routine() {
+  const titles = {
+    study: Object.keys(lesson.terms).slice(0, 3).join(' · '),
+    exercise: 'Solve a problem with ' + lesson.exercise.table,
+    check: 'Explain your answer in your own words',
+    type: 'Copy a passage or practise SQL symbols',
+  };
+  return `<section class="card routine"><div class="row"><h2>${lesson.id === 0 ? 'Warm-up routine' : 'Today’s routine'}</h2><span class="time">${icon('time')} 10 min</span></div>
+  ${stages()
+    .map(
+      (
+        stage,
+      ) => `<a href="${link(stage)}" class="activity ${stage}"><span class="tile">${icon(stage)}</span><div><strong>${labels[stage]}</strong><small>${escape(titles[stage])}</small></div>
+  ${day.done.includes(stage) ? '<span class="complete">' + icon('done') + ' Done</span>' : '<small>' + minutes[stage] + ' min</small>'}${icon('next')}</a>`,
+    )
+    .join('')}</section>`;
+}
+function home() {
+  const finished = day.percent === 100,
+    preview = lesson.id === 0,
+    action = finished
+      ? 'Review session'
+      : day.percent
+        ? 'Continue'
+        : preview
+          ? 'Start warm-up'
+          : 'Start session';
+  const today =
+    day.id === summary.current
+      ? formatDay(summary.today)
+      : date(summary.start, { weekday: 'long', day: 'numeric', month: 'long' }, day.id - 1);
+  const back = lesson.id === summary.current && summary.returning;
+  const sub = back
+    ? 'Welcome back. Start with a short review, then pick up where you left off.'
+    : lesson.subtitle;
+  return (
+    heading(lesson.id === summary.current ? 'Today' : period(lesson.id), today) +
+    `<section class="hero"><div><div class="kicker"><i></i> SQL basics <span> / </span> ${period(day.id)}</div>
+    <h2>${finished ? 'Daily goal complete' : escape(day.title)}</h2><p>${finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
+    <div class="actions">${button(action + ' ' + icon('arrow'), link(nextStage()))}${button(icon('type') + ' Just type', link('type'), 'ghost')}</div></div>${ring(day.percent)}</section>
+    <div class="grid">${routine()}${courseCard()}</div>
+    <div class="bottom">${preview ? 'Warm-up progress stays separate from your seven-day course.' : day.id === 8 ? 'Follow-up practice keeps your course history intact.' : 'Extra practice is optional and keeps your daily goal at 100%.'}
+    ${button('Go further · +20 min ' + icon('arrow'), link('extra'), 'plain')}</div>`
+  );
+}
+async function week() {
+  const [notes, words] = await Promise.all([
+    api('notes').catch(() => null),
+    api('words').catch(() => null),
+  ]);
+  const suggestions = notes?.filter((n) => n.text.includes('#next-week'));
+  const { start, days, skills, review, gaps } = summary;
+  return (
+    heading(
+      'Database essentials',
+      date(start) + ' – ' + date(start, undefined, 6) + ' · ' + summary.percent + '% complete',
+    ) +
+    `<div class="grid"><div class="stack"><section class="card routine"><div class="row"><h2>Your seven sessions</h2>${icon('calendar')}</div>
+    ${days
+      .slice(1, 8)
+      .map(
+        (d) =>
+          `<a class="activity" href="${link('day', d.id)}"><span class="tile">${d.id}</span><div><strong>${escape(d.title)}</strong><small>${date(start, { weekday: 'long' }, d.id - 1)}</small></div><small>${d.percent}%</small>${icon('next')}</a>`,
+      )
+      .join('')}
+    <div class="actions">${button('Warm-up', '#day/0', 'soft')}${button('Follow-up', '#day/8', 'soft')}</div></section>
+    <section class="card"><h2>Typing practice</h2><p>First completed attempt per passage, including the warm-up.</p>
+    ${summary.typing.map((t) => `<div class="row skill"><strong>${escape(t.name)}</strong><small>${t.passages ? t.wpm + ' wpm · ' + t.mistakes + ' slips' : 'No passages yet'}</small></div>`).join('')}</section></div>
+    <div class="stack"><section class="card"><h2>Independent checks</h2><p>One fresh answer and two later successes without help. Copying earns practice credit only.</p>
+    ${skills.map((s) => `<div class="row skill"><strong>${escape(s.name)}</strong><small>${s.successes === 3 ? 'Mastered' : s.successes + ' / 3'}</small></div>${s.due ? '<p>Review from ' + date(s.due) + '</p>' : ''}`).join('')}</section>
+    <section class="card"><h2>Week in review</h2><p>${days.slice(1, 8).filter((d) => d.percent === 100).length} of 7 sessions finished. ${gaps.length ? 'Revisit ' + escape(gaps.join(' and ').toLowerCase()) + '.' : 'Missed days are never scored as mistakes.'}</p>
+    <p>${review ? 'Next review · ' + escape(review) : 'Monday’s follow-up is ready offline.'}</p>
+    ${summary.missed ? '<p>Days away · ' + summary.missed + '. Your daily goal stays at ten minutes.</p>' : ''}
+    ${
+      words?.approved.length
+        ? '<p>Approved for practice · ' +
+          words.approved
+            .slice(0, 4)
+            .map((w) => escape(w.term))
+            .join(', ') +
+          '</p>'
+        : ''
+    }
+    ${
+      suggestions?.length
+        ? '<p>For next week · ' +
+          suggestions
+            .slice(0, 3)
+            .map((n) => escape(n.text.replace('#next-week', '').trim().slice(0, 90)))
+            .join(' · ') +
+          '</p>'
+        : ''
+    }
+    ${button('Notes for next week ' + icon('arrow'), '#notes', 'plain')}</section>
+    <section class="card"><div class="kicker">Pilot course</div><p>Prepared English practice. Cross-check the examples with the linked references. New material remains a draft until reviewed.</p></section></div></div>`
+  );
+}
+
+function frame(title, content) {
+  return `<div class="workspace"><div class="row lead">${button(icon('back') + ' Routine', link('day'), 'plain')}${quickNote()}</div>
+    <section class="card lesson"><div class="row"><div class="kicker">${period(day.id)} · ${escape(day.title)}</div><strong>${day.percent}%</strong></div>
+    <progress aria-label="Session progress" max="100" value="${day.percent}"></progress><h1>${escape(title)}</h1>${content}</section></div>`;
+}
+const follow = () =>
+  button(
+    (nextStage() === 'finish' ? 'See results' : 'Continue') + ' ' + icon('arrow'),
+    link(nextStage()),
+  );
+function study() {
+  const recall =
+    summary.review && day.id === summary.current
+      ? summary.review === 'Reading tables'
+        ? 'What is the difference between a row and a column?'
+        : 'What happens to a row when the WHERE condition is false?'
+      : lesson.recall;
+  return frame(
+    'Study the terminology',
+    `<p class="question">${escape(recall)}</p>
+    <p>Try saying your answer before you look.</p>
+    <details id="terms"><summary>Show terms and example</summary>
+      ${summary.review && day.id === summary.current ? '<p class="example">' + (summary.review === 'Reading tables' ? 'A row is one record. A column is one named field across records.' : 'WHERE keeps only rows for which its condition is true.') + '</p>' : ''}
+      <dl>${Object.entries(lesson.terms)
+        .map(([term, text]) => `<dt>${escape(term)}</dt><dd>${escape(text)}</dd>`)
+        .join('')}</dl>
+      <p class="example">${escape(lesson.example)}</p>
+      <div class="actions"><button class="btn primary" id="studied">Finish study ${icon('arrow')}</button></div>
+    </details>`,
+  );
+}
+function exercise(stage) {
+  const task = lesson[stage],
+    check = stage === 'check',
+    tried = lesson.attempts.some((a) => a.stage === stage);
+  return frame(
+    check ? 'Quick check' : 'Practice exercise',
+    `<p>${check ? (tried ? 'You’ve seen this check. Try explaining it again for practice.' : 'Try this fresh example without help.') : 'Read the table, then predict the answer.'}</p>
+    ${dataTable(task.table, task.columns, task.rows)}
+    ${task.query ? '<pre><code>' + escape(task.query) + '</code></pre>' : ''}
+    <form id="problem"><fieldset><legend>${escape(task.question)}</legend>
+    ${task.multiple ? '<small>Select every matching row.</small>' : ''}
+    ${task.options.map((opt, i) => `<label class="choice"><input name="choice" type="${task.multiple ? 'checkbox' : 'radio'}" value="${i}">${escape(opt)}</label>`).join('')}</fieldset>
+    ${check ? '<label>Explain your reasoning aloud or write it here<textarea maxlength="1800" placeholder="I expect… because…"></textarea></label><small>Your explanation stays on this screen.</small>' : ''}
+    <div class="actions"><button class="btn primary">Check answer</button><button type="button" class="btn soft" id="help">Show me how</button></div></form><div id="feedback" aria-live="polite"></div>`,
+  );
+}
+async function answer(stage, help) {
+  const form = $('#problem');
+  const value = help ? 'help' : new FormData(form).getAll('choice').join(',');
+  if (!value) return toast('Choose an answer first.');
+  const result = await submit(stage, value);
+  if (!form.isConnected) return;
+  const good = result.correct;
+  const feedback = $('#feedback');
+  feedback.innerHTML = `<div class="example ${good ? 'success' : ''}"><strong>${good ? 'Correct' + (result.helped ? ' · practice' : '') : help ? 'Worked example' : 'Try once more'}</strong>
+    <p>${escape(result.explanation)}</p>
+    ${result.checklist.length ? '<b>Check your explanation</b><ul>' + result.checklist.map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul><p>Now say it again in your own words.</p>' : ''}</div>
+    <div class="actions">${good ? follow() : '<button class="btn soft" id="retry">Back to the choices</button>'}</div>`;
+  if (good) {
+    form.querySelectorAll('button,input').forEach((el) => (el.disabled = true));
+    $('.lesson progress').value = day.percent;
+    $('.lesson .row strong').textContent = day.percent + '%';
+  } else {
+    $('#retry').onclick = (e) => {
+      e.preventDefault();
+      form.elements.choice[0].focus();
+    };
+  }
+  feedback.scrollIntoView({ block: 'nearest' });
+}
+function typing(code = false, word = null) {
+  const passage = word?.example || (code ? lesson.code : lesson.passage);
+  const title = word ? 'Your vocabulary' : code ? 'SQL symbols' : 'Just type';
+  main.innerHTML = frame(
+    title,
+    `<p>Copy the text at your own pace. ${code || word ? 'This is extra practice.' : 'This passage counts for 10% of your session.'}</p>
+    <p class="copy" id="target"></p><label>Type here<textarea autocomplete="off" autocapitalize="off" spellcheck="false" id="typing" maxlength="${passage.length + 20}"></textarea></label>
+    <div class="row stats"><span id="accuracy">0 / ${passage.length} characters</span><span id="speed">No time limit</span></div>
+    <div class="actions" id="typeActions"><button class="btn primary" id="saveType" disabled>Finish typing</button>
+    <button class="btn soft" id="restart">Restart</button>
+    ${word ? button('Vocabulary', '#words', 'plain') : button(code ? 'Copy text' : 'Try SQL symbols', link(code ? 'type' : 'code'), 'plain')}</div>`,
+  );
+  const input = $('#typing'),
+    target = $('#target'),
+    finish = $('#saveType');
+  let started = 0,
+    errors = 0,
+    total = 0,
+    seconds = 0;
+  input.onpaste = (e) => {
+    e.preventDefault();
+    toast('Type the passage one character at a time.');
+  };
+  input.ondrop = (e) => e.preventDefault();
+  function paint() {
+    const typed = input.value;
+    target.innerHTML = Array.from(passage)
+      .map(
+        (c, i) =>
+          `<span class="${i < typed.length ? (typed[i] === c ? 'right' : 'wrong') : i === typed.length ? 'cursor' : ''}">${escape(c)}</span>`,
+      )
+      .join('');
+    seconds = started ? Math.min(86400, Math.max(1, Math.round((Date.now() - started) / 1000))) : 0;
+    $('#accuracy').textContent =
+      typed.length +
+      ' / ' +
+      passage.length +
+      ' · ' +
+      (total ? Math.round((1 - errors / total) * 100) : 100) +
+      '% accuracy';
+    $('#speed').textContent = seconds
+      ? Math.round((typed.length * 12) / seconds) + ' wpm'
+      : 'No time limit';
+    finish.disabled = typed !== passage;
+  }
+  input.oninput = (e) => {
+    if (!started) started = Date.now();
+    if (e.data) {
+      for (const [i, c] of e.data.split('').entries()) {
+        total++;
+        if (passage[input.selectionStart - e.data.length + i] !== c) errors++;
+      }
+    }
+    paint();
+  };
+  $('#restart').onclick = (e) => {
+    e.preventDefault();
+    typing(code, word);
+  };
+  finish.onclick = () =>
+    guard(finish, async () => {
+      if (input.value !== passage) return;
+      if (!word) await submit(code ? 'code' : 'type', passage, seconds, Math.min(10000, errors));
+      if (!input.isConnected) return;
+      input.disabled = true;
+      $('.lesson progress').value = day.percent;
+      $('.lesson .row strong').textContent = day.percent + '%';
+      $('#typeActions').innerHTML =
+        `<strong>Passage complete</strong>${word ? button('Vocabulary', '#words') : follow()}<button id="again" class="btn soft">Type again</button>`;
+      $('#again').onclick = () => typing(code, word);
+    });
+  paint();
+  input.focus({ preventScroll: true });
+}
+function finish() {
+  const id = day.id;
+  return frame(
+    day.percent === 100 ? 'Daily goal complete' : 'Your session',
+    `<p>You completed ${day.percent}% of this session. ${id === 0 ? 'Your course progress is unchanged.' : 'Your week is ' + summary.percent + '% complete.'}</p>
+    <p class="example">${escape(lesson.passage)}</p><p>Try explaining it again from memory tomorrow. For extra typing, <a href="#words">practise your approved vocabulary</a>.</p>
+    <div class="actions">${button('Back to today', '#today', 'soft')}${button('Go further', link('extra'))}${id < 8 ? button('Next session ' + icon('arrow'), link('day', id + 1), 'plain') : button('Course', '#week', 'plain')}</div>`,
+  );
+}
+
+function dataTable(name, columns, rows) {
+  return `<div class="data"><table><caption>${escape(name)}</caption>
+    <thead><tr>${columns.map((v) => '<th>' + escape(v) + '</th>').join('')}</tr></thead>
+    <tbody>${rows.map((row) => '<tr>' + row.map((v) => '<td>' + escape(v) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>`;
+}
+
+// This is a projection and equality filter on the displayed example, with no SQL execution.
+function queryLab() {
+  const { table, columns, rows } = lesson.exercise;
+  const options = columns.map((name, i) => `<option value="${i}">${escape(name)}</option>`).join('');
+  return `<h2>Build a query</h2><p>Choose columns, then add a condition. Predict which rows will remain before revealing the result.</p>
+    ${dataTable(table, columns, rows)}
+    <form id="builder">
+    <fieldset><legend>Columns to return</legend><div class="actions">${columns.map((name, i) => `<label class="tag"><input name="field" type="checkbox" value="${i}" ${i === 0 ? 'checked' : ''}> ${escape(name)}</label>`).join('')}</div></fieldset>
+    <div class="row"><label>Filter by<select id="field"><option value="">All rows</option>${options}</select></label>
+    <label id="filterValue" hidden>Equals<select id="value"></select></label></div>
+    <pre id="query"></pre><div class="actions"><button class="btn primary">Show result</button>${quickNote()}</div>
+    <div aria-live="polite" id="result"></div></form>`;
+}
+function bindBuilder() {
+  const { table, columns, rows } = lesson.exercise;
+  const form = $('#builder'),
+    field = $('#field'),
+    value = $('#value'),
+    output = $('#result');
+  const indices = () => new FormData(form).getAll('field').map(Number);
+  const update = () => {
+    output.replaceChildren();
+    const selected = indices();
+    const literal = /^\d+$/.test(value.value)
+      ? value.value
+      : "'" + value.value.replaceAll("'", "''") + "'";
+    const condition = field.value ? ' WHERE ' + columns[field.value] + ' = ' + literal : '';
+    $('#query').textContent = selected.length
+      ? 'SELECT ' + selected.map((i) => columns[i]).join(', ') + ' FROM ' + table + condition + ';'
+      : 'Choose at least one column.';
+    form.querySelector('button').disabled = !selected.length;
+  };
+  field.onchange = () => {
+    $('#filterValue').hidden = !field.value;
+    value.replaceChildren();
+    if (field.value)
+      for (const text of new Set(rows.map((r) => r[field.value]))) value.add(new Option(text, text));
+  };
+  form.onchange = update;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const selected = indices();
+    const matches = rows.filter((row) => !field.value || row[field.value] === value.value);
+    output.innerHTML = dataTable(
+      matches.length + ' matching ' + (matches.length === 1 ? 'row' : 'rows'),
+      selected.map((i) => columns[i]),
+      matches.map((row) => selected.map((i) => row[i])),
+    );
+    output.scrollIntoView({ block: 'nearest' });
+  };
+  update();
+}
+
+function extra() {
+  const reference =
+    lesson.id === 1
+      ? '<a target="_blank" rel="noopener noreferrer" href="https://javabrains.io/courses/relational-databases-and-sql">Java Brains · optional course preview</a>'
+      : '';
+  return frame(
+    'Go further · 20 minutes',
+    `<p class="question">${escape(lesson.extension)}</p>
+    <p>Try the task on paper or in a note. Come back to your explanation after a break.</p>
+    <div class="example"><strong>Further reading</strong><p><a target="_blank" rel="noopener noreferrer" href="${escape(lesson.url)}">${escape(lesson.source)}</a></p>${reference}</div>
+    ${queryLab()}
+    <h2>More time?</h2><p>Design a small report for a teammate. Invent five rows, write a query, predict its result and include one case that should be excluded. Save your progress in Notes.</p>
+    <div class="actions">${button('Practise symbols', link('code'), 'soft')}</div>`,
+  );
+}
+
+let noteList = [],
+  vocabulary;
+function openNote(note = null) {
+  const lessonId = note?.lesson ?? lesson.id;
+  const tag = '#next-week';
+  modal.innerHTML = `<form id="noteForm"><div class="row"><h2 id="dialog-title">${note ? 'Edit note' : 'Quick note'}</h2><button class="btn plain" type="button" aria-label="Close" id="close">${icon('close')}</button></div>
+    <p>${escape(summary.days[lessonId].title)} · Obsidian</p>
+    <label>Note<textarea required maxlength="4000" rows="6" placeholder="A question, new term or idea…"></textarea></label>
+    <label class="tag"><input type="checkbox" id="tag"> Suggest for next week</label>
+    <div id="conflict" role="alert"></div><div class="actions"><button class="btn primary">Save note</button><button type="button" id="copyNote" class="btn soft">Copy draft</button></div></form>`;
+  const area = modal.querySelector('textarea');
+  area.value = note?.text ?? '';
+  $('#tag').checked = area.value.includes(tag);
+  $('#close').onclick = () => modal.close();
+  $('#copyNote').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(area.value);
+      $('#copyNote').textContent = 'Copied';
+    } catch {
+      area.select();
+      $('#copyNote').textContent = 'Press ⌘C';
+    }
+  };
+  $('#noteForm').onsubmit = (e) => {
+    e.preventDefault();
+    guard(e.submitter, async () => {
+      const text = area.value.replaceAll(tag, '').trim();
+      if (!text) {
+        area.focus();
+        return;
+      }
+      try {
+        const saved = await api('notes', {
+          lesson: lessonId,
+          id: note?.id,
+          original: note?.text,
+          text: text + ($('#tag').checked ? '\n\n' + tag : ''),
+        });
+        if (saved.conflict) {
+          $('#conflict').innerHTML =
+            `<p>Edited in Obsidian. Your draft is still above. Save it as a new note to keep both.</p><pre>${escape(saved.conflict.text)}</pre><button type="button" class="btn soft" id="newCopy">Keep both</button>`;
+          $('#newCopy').onclick = () => {
+            note = null;
+            $('#noteForm').requestSubmit($('#noteForm .primary'));
+          };
+          return;
+        }
+        modal.close();
+        toast('Saved to your Obsidian vault');
+        if (currentPage === 'notes' || currentPage === 'week') await render();
+      } catch {
+        $('#conflict').textContent =
+          'Could not save. Check the vault connection, then retry or copy your draft.';
+      }
+    });
+  };
+  modal.showModal();
+  area.focus();
+}
+async function notes() {
+  let warning = '';
+  try {
+    noteList = await api('notes');
+  } catch {
+    noteList = [];
+    warning =
+      'Could not open your vault. Check the configured Obsidian folder. You can still copy a draft or continue practising.';
+  }
+  return (
+    heading('Notes', 'Markdown files shared with your Obsidian vault') +
+    (noteList.length
+      ? `<div class="noteGrid">${noteList.map((n, i) => `<button class="card note" data-edit="${i}"><span class="kicker">${escape(summary.days[n.lesson].title)}</span><span>${escape(n.text)}</span><small>${date(n.modified)} · Edit note</small></button>`).join('')}</div>`
+      : `<section class="card"><h2>${warning ? 'Vault unavailable' : 'Keep a thought'}</h2><p>${warning || 'Save a question during a lesson. Use #next-week to suggest a topic for the next course.'}</p>${quickNote()}</section>`)
+  );
+}
+async function words() {
+  vocabulary = await api('words');
+  const pending = vocabulary.pending.slice(0, 50);
+  return (
+    heading(
+      'Vocabulary',
+      'Review corrections in batches. Only approved examples enter typing practice.',
+    ) +
+    `<div class="grid"><section class="card"><div class="row"><h2>For review</h2><strong>${vocabulary.pending.length}</strong></div>
+    ${
+      pending.length
+        ? `<form id="review">${pending
+            .map(
+              (w, i) => `<div class="word">
+      <input aria-label="Term ${i + 1}" maxlength="120" value="${escape(w.term)}">
+      <small>${escape(w.reason)}</small>
+      <textarea aria-label="Example ${i + 1}" maxlength="400" rows="2">${escape(w.example)}</textarea>
+      <select aria-label="Decision ${i + 1}"><option value="">Decide later</option><option value="yes">Approve</option><option value="no">Dismiss</option></select>
+      </div>`,
+            )
+            .join(
+              '',
+            )}<div class="actions"><button class="btn primary">Save decisions</button><button type="button" class="btn soft" id="approve">Select all for approval</button></div></form>`
+        : '<p>' +
+          (vocabulary.available
+            ? 'You’re caught up.'
+            : 'No protected language log found. Lessons and typing are still available.') +
+          '</p>'
+    }</section>
+    <section class="card"><h2>Ready to type</h2>${vocabulary.approved.length ? vocabulary.approved.map((w, i) => `<button class="activity" data-word="${i}"><div><strong>${escape(w.term)}</strong><small>${escape(w.example)}</small></div>${icon('type')}</button>`).join('') : '<p>Approve a sentence to practise it here at your own pace.</p>'}</section></div>`
+  );
+}
+function bindWords() {
+  if (!$('#review')) return;
+  $('#approve').onclick = () =>
+    document.querySelectorAll('.word select').forEach((el) => {
+      if (!el.value) el.value = 'yes';
+    });
+  $('#review').onsubmit = (e) => {
+    e.preventDefault();
+    const decisions = Array.from(document.querySelectorAll('.word')).flatMap((element, i) => {
+      const choice = element.querySelector('select').value;
+      return choice
+        ? [
+            {
+              id: vocabulary.pending[i].id,
+              approved: choice === 'yes',
+              term: element.querySelector('input').value,
+              example: element.querySelector('textarea').value,
+            },
+          ]
+        : [];
+    });
+    if (!decisions.length) return toast('Select at least one decision.');
+    guard(e.submitter, async () => {
+      await api('words', decisions);
+      await render();
+      toast('Vocabulary updated');
+    });
+  };
+}
+async function guard(control, action) {
+  if (control?.disabled) return;
+  if (control) control.disabled = true;
+  try {
+    await action();
+  } catch (e) {
+    toast(e.message || 'Please retry.');
+  } finally {
+    if (control?.isConnected && !$('#feedback .success')) control.disabled = false;
+  }
+}
+
+let generation = 0;
+async function render() {
+  const mine = ++generation;
+  if (modal.open) modal.close();
+  const [, page, id] = location.hash.match(
+    /^#(today|day|study|exercise|check|type|code|week|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+  ) || ['', 'today'];
+  currentPage = page;
+  main.inert = true;
+  try {
+    const data = await api('session' + (id ? '?lesson=' + id : ''));
+    if (mine !== generation) return;
+    setSession(data);
+    const section = ['week', 'words', 'notes'].includes(page)
+      ? page
+      : page === 'word'
+        ? 'words'
+        : 'today';
+    document.querySelectorAll('nav a').forEach((a) => {
+      if (a.hash === '#' + section) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    document.title =
+      { week: 'Course', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[section] +
+      ' · Solo Master';
+    const views = {
+      today: home,
+      day: home,
+      week,
+      study,
+      exercise: () => exercise('exercise'),
+      check: () => exercise('check'),
+      extra,
+      finish,
+      notes,
+      words,
+    };
+    const content = views[page] ? await views[page]() : '';
+    if (mine !== generation) return;
+    main.innerHTML = content;
+    main.inert = false;
+    main.dataset.view = page;
+    main.focus({ preventScroll: true });
+    if (page === 'word' && selectedWord) typing(false, selectedWord);
+    else if (!views[page]) typing(page === 'code');
+    if (page === 'study')
+      $('#studied').onclick = (e) =>
+        guard(e.currentTarget, async () => {
+          await submit('study', 'done');
+          if (currentPage === 'study') location.hash = link(nextStage());
+        });
+    if ($('#problem')) {
+      $('#problem').onsubmit = (e) => {
+        e.preventDefault();
+        guard(e.submitter, () => answer(page, false));
+      };
+      $('#help').onclick = (e) => guard(e.currentTarget, () => answer(page, true));
+    }
+    if (page === 'words') bindWords();
+    if (page === 'extra') bindBuilder();
+  } catch {
+    if (mine !== generation) return;
+    main.inert = false;
+    main.innerHTML =
+      '<section class="card"><h1>Unable to load practice</h1><p>Check that Solo Master is running locally, then try again.</p><button class="btn primary" id="reload">Retry</button></section>';
+    $('#reload').onclick = render;
+  }
+  window.scrollTo(0, 0);
+}
+let selectedWord;
+main.addEventListener('click', (e) => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-note')) openNote();
+  if (button.hasAttribute('data-edit')) openNote(noteList[button.dataset.edit]);
+  if (button.hasAttribute('data-word')) {
+    selectedWord = vocabulary.approved[button.dataset.word];
+    location.hash = 'word';
+  }
+});
+window.addEventListener('hashchange', render);
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) render();
+});
+render();
