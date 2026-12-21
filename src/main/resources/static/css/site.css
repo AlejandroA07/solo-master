@@ -1,3 +1,15 @@
+[data-bs-theme="dark"] {
+  --bs-body-bg: #0c1116;
+  --bs-body-color: #e7eef6;
+  --bs-border-color: #2a3542;
+  --bs-secondary-color: #a0b0c1;
+  --bs-link-color-rgb: 131, 191, 255;
+}
+
+.navbar, .card, .form-control, .form-control:focus {
+  background-color: #141c25;
+}
+
 html {
   font-size: 14px;
 }
@@ -9,7 +21,7 @@ html {
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+  box-shadow: 0 0 0 0.1rem var(--bs-body-bg), 0 0 0 0.25rem #258cfb;
 }
 
 html {
@@ -36,27 +48,13 @@ a.navbar-brand {
   word-break: break-all;
 }
 
-a {
-  color: #0077cc;
-}
-
 .btn-primary {
-  color: #fff;
-  background-color: #1b6ec2;
-  border-color: #1861ac;
-}
-
-.nav-pills .nav-link.active, .nav-pills .show > .nav-link {
-  color: #fff;
-  background-color: #1b6ec2;
-  border-color: #1861ac;
-}
-
-.border-top {
-  border-top: 1px solid #e5e5e5;
-}
-.border-bottom {
-  border-bottom: 1px solid #e5e5e5;
+  --bs-btn-color: #081b2e;
+  --bs-btn-bg: #83bfff;
+  --bs-btn-border-color: #83bfff;
+  --bs-btn-hover-bg: #a3d0ff;
+  --bs-btn-hover-border-color: #a3d0ff;
+  --bs-btn-hover-color: #081b2e;
 }
 
 .box-shadow {
@@ -84,7 +82,7 @@ button.accept-policy {
 
 /* Research: shown while a brief is being written (js/research-progress.js). */
 .research-progress {
-  border-color: #b6d4f2;
+  border-color: #385674;
   animation: research-fade-in 0.3s ease-out;
 }
 

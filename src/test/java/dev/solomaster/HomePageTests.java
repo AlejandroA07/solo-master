@@ -22,6 +22,10 @@ class HomePageTests {
             .toEntity(String.class);
 
     assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
-    assertThat(response.getBody()).contains("data-testid=\"home-heading\"").contains("Solo Master");
+    assertThat(response.getBody())
+        .contains("data-testid=\"home-heading\"")
+        .contains("Solo Master")
+        .contains("href=\"#typing\"")
+        .contains("name=\"color-scheme\" content=\"dark\"");
   }
 }

@@ -36,7 +36,8 @@ const date = (iso, options = { day: 'numeric', month: 'short' }, offset = 0) => 
 const formatDay = (iso) => date(iso, { weekday: 'long', day: 'numeric', month: 'long' });
 const labels = { study: 'Study', exercise: 'Practise', check: 'Quick check', type: 'Just type' };
 const minutes = { study: 3, exercise: 4, check: 2, type: 1 };
-const stages = () => (lesson.id === 7 ? ['check', 'study', 'exercise', 'type'] : Object.keys(labels));
+const stages = () =>
+  lesson.id === 7 ? ['check', 'study', 'exercise', 'type'] : Object.keys(labels);
 const nextStage = () => stages().find((key) => !day.done.includes(key)) || 'finish';
 const link = (stage, id = lesson.id) => '#' + stage + '/' + id;
 const period = (id) => (id === 0 ? 'Warm-up' : id === 8 ? 'Follow-up' : 'Day ' + id + ' of 7');
@@ -152,7 +153,7 @@ function home() {
     heading(lesson.id === summary.current ? 'Today' : period(lesson.id), today) +
     `<section class="hero"><div><div class="kicker"><i></i> SQL basics <span> / </span> ${period(day.id)}</div>
     <h2>${finished ? 'Daily goal complete' : escape(day.title)}</h2><p>${finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
-    <div class="actions">${button(action + ' ' + icon('arrow'), link(nextStage()))}${button(icon('type') + ' Just type', link('type'), 'ghost')}</div></div>${ring(day.percent)}</section>
+    <div class="actions">${button(action + ' ' + icon('arrow'), link(nextStage()))}${button(icon('type') + ' Just type', link('typing'), 'ghost')}</div></div>${ring(day.percent)}</section>
     <div class="grid">${routine()}${courseCard()}</div>
     <div class="bottom">${preview ? 'Warm-up progress stays separate from your seven-day course.' : day.id === 8 ? 'Follow-up practice keeps your course history intact.' : 'Extra practice is optional and keeps your daily goal at 100%.'}
     ${button('Go further · +20 min ' + icon('arrow'), link('extra'), 'plain')}</div>`
@@ -282,79 +283,82 @@ async function answer(stage, help) {
   }
   feedback.scrollIntoView({ block: 'nearest' });
 }
-function typing(code = false, word = null) {
-  const passage = word?.example || (code ? lesson.code : lesson.passage);
-  const title = word ? 'Your vocabulary' : code ? 'SQL symbols' : 'Just type';
-  main.innerHTML = frame(
-    title,
-    `<p>Copy the text at your own pace. ${code || word ? 'This is extra practice.' : 'This passage counts for 10% of your session.'}</p>
-    <p class="copy" id="target"></p><label>Type here<textarea autocomplete="off" autocapitalize="off" spellcheck="false" id="typing" maxlength="${passage.length + 20}"></textarea></label>
-    <div class="row stats"><span id="accuracy">0 / ${passage.length} characters</span><span id="speed">No time limit</span></div>
-    <div class="actions" id="typeActions"><button class="btn primary" id="saveType" disabled>Finish typing</button>
-    <button class="btn soft" id="restart">Restart</button>
-    ${word ? button('Vocabulary', '#words', 'plain') : button(code ? 'Copy text' : 'Try SQL symbols', link(code ? 'type' : 'code'), 'plain')}</div>`,
-  );
-  const input = $('#typing'),
-    target = $('#target'),
-    finish = $('#saveType');
-  let started = 0,
-    errors = 0,
-    total = 0,
-    seconds = 0;
-  input.onpaste = (e) => {
-    e.preventDefault();
-    toast('Type the passage one character at a time.');
-  };
-  input.ondrop = (e) => e.preventDefault();
-  function paint() {
-    const typed = input.value;
-    target.innerHTML = Array.from(passage)
-      .map(
-        (c, i) =>
-          `<span class="${i < typed.length ? (typed[i] === c ? 'right' : 'wrong') : i === typed.length ? 'cursor' : ''}">${escape(c)}</span>`,
-      )
-      .join('');
-    seconds = started ? Math.min(86400, Math.max(1, Math.round((Date.now() - started) / 1000))) : 0;
-    $('#accuracy').textContent =
-      typed.length +
-      ' / ' +
-      passage.length +
-      ' · ' +
-      (total ? Math.round((1 - errors / total) * 100) : 100) +
-      '% accuracy';
-    $('#speed').textContent = seconds
-      ? Math.round((typed.length * 12) / seconds) + ' wpm'
-      : 'No time limit';
-    finish.disabled = typed !== passage;
-  }
-  input.oninput = (e) => {
-    if (!started) started = Date.now();
-    if (e.data) {
-      for (const [i, c] of e.data.split('').entries()) {
-        total++;
-        if (passage[input.selectionStart - e.data.length + i] !== c) errors++;
+function typing(startTyping, page, word) {
+  const long = page === 'typing';
+  const sql = page === 'code';
+  const passage = word
+    ? word.example
+    : sql
+      ? lesson.code
+      : long
+        ? [
+            lesson.passage,
+            lesson.example,
+            ...Object.entries(lesson.terms).map(([name, text]) => name + ' - ' + text),
+          ].join(' ')
+        : lesson.passage;
+  const modes = { typing: 'Passage', type: 'Quick', code: 'SQL' };
+  const title = word
+    ? escape(word.term)
+    : `<select id="topic" aria-label="Practice topic">
+    ${summary.days.map((d) => `<option value="${d.id}" ${d.id === day.id ? 'selected' : ''}>${escape(d.title)}</option>`).join('')}
+  </select>`;
+  const tabs = word
+    ? button(icon('back') + ' Vocabulary', '#words', 'plain')
+    : Object.entries(modes)
+        .map(
+          ([mode, label]) =>
+            `<a href="${link(mode)}" ${page === mode ? 'aria-current="page"' : ''}>${label}</a>`,
+        )
+        .join('');
+  main.innerHTML = `<div class="typeBar">
+      <h1 class="visuallyHidden">Typing practice</h1>
+      <div class="typeModes">${tabs}</div>
+      <div class="typeStats">
+        <span><b id="speed">0</b> WPM</span><span><b id="accuracy">100%</b> Accuracy</span>
+        <button id="restart" title="Restart passage" aria-label="Restart passage">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="typeTopic">${title}${page === 'type' ? '<small>10% of your session</small>' : ''}</div>
+    <div class="practice">
+      <label id="target" for="typing"></label>
+      <textarea class="visuallyHidden" id="typing" aria-label="Type the passage" aria-describedby="target" rows="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    </div>
+    <progress id="typed" aria-label="Passage progress" value="0" max="${Array.from(passage).length}"></progress>
+    <div id="typeActions" role="status" hidden></div>
+    <div class="guideBar">
+      <span id="hint"></span>
+      <label class="handSwitch">Hands <input type="checkbox" id="showHands" role="switch" checked></label>
+    </div>
+    <svg id="keyboard" viewBox="0 0 900 354" aria-hidden="true"></svg>`;
+  if (!word) $('#topic').onchange = (e) => (location.hash = link(page, e.target.value));
+  $('#restart').onclick = () => typing(startTyping, page, word);
+  const actions = $('#typeActions');
+  async function complete(seconds, mistakes) {
+    actions.hidden = false;
+    if (!word && !long) {
+      actions.textContent = 'Saving…';
+      try {
+        await submit(page, passage, seconds, Math.min(10000, mistakes));
+      } catch {
+        if (!actions.isConnected) return;
+        actions.innerHTML = 'Could not save your practice. <button class="btn soft">Retry</button>';
+        actions.querySelector('button').onclick = () => complete(seconds, mistakes);
+        return;
       }
     }
-    paint();
-  };
-  $('#restart').onclick = (e) => {
-    e.preventDefault();
-    typing(code, word);
-  };
-  finish.onclick = () =>
-    guard(finish, async () => {
-      if (input.value !== passage) return;
-      if (!word) await submit(code ? 'code' : 'type', passage, seconds, Math.min(10000, errors));
-      if (!input.isConnected) return;
-      input.disabled = true;
-      $('.lesson progress').value = day.percent;
-      $('.lesson .row strong').textContent = day.percent + '%';
-      $('#typeActions').innerHTML =
-        `<strong>Passage complete</strong>${word ? button('Vocabulary', '#words') : follow()}<button id="again" class="btn soft">Type again</button>`;
-      $('#again').onclick = () => typing(code, word);
-    });
-  paint();
-  input.focus({ preventScroll: true });
+    if (!actions.isConnected) return;
+    const next = word
+      ? button('Vocabulary', '#words')
+      : long || sql
+        ? button('Next passage ' + icon('arrow'), link(page, (day.id + 1) % summary.days.length))
+        : follow();
+    actions.innerHTML = `<strong>${icon('done')} Passage complete</strong>${next}<button class="btn soft" id="again">Type again</button>`;
+    $('#again').onclick = $('#restart').onclick;
+  }
+  startTyping(main, passage, complete, toast);
 }
 function finish() {
   const id = day.id;
@@ -375,7 +379,9 @@ function dataTable(name, columns, rows) {
 // This is a projection and equality filter on the displayed example, with no SQL execution.
 function queryLab() {
   const { table, columns, rows } = lesson.exercise;
-  const options = columns.map((name, i) => `<option value="${i}">${escape(name)}</option>`).join('');
+  const options = columns
+    .map((name, i) => `<option value="${i}">${escape(name)}</option>`)
+    .join('');
   return `<h2>Build a query</h2><p>Choose columns, then add a condition. Predict which rows will remain before revealing the result.</p>
     ${dataTable(table, columns, rows)}
     <form id="builder">
@@ -408,7 +414,8 @@ function bindBuilder() {
     $('#filterValue').hidden = !field.value;
     value.replaceChildren();
     if (field.value)
-      for (const text of new Set(rows.map((r) => r[field.value]))) value.add(new Option(text, text));
+      for (const text of new Set(rows.map((r) => r[field.value])))
+        value.add(new Option(text, text));
   };
   form.onchange = update;
   form.onsubmit = (e) => {
@@ -594,7 +601,7 @@ async function render() {
   const mine = ++generation;
   if (modal.open) modal.close();
   const [, page, id] = location.hash.match(
-    /^#(today|day|study|exercise|check|type|code|week|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+    /^#(today|day|study|exercise|check|typing|type|code|week|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
   currentPage = page;
   main.inert = true;
@@ -602,18 +609,20 @@ async function render() {
     const data = await api('session' + (id ? '?lesson=' + id : ''));
     if (mine !== generation) return;
     setSession(data);
-    const section = ['week', 'words', 'notes'].includes(page)
-      ? page
-      : page === 'word'
-        ? 'words'
+    const isTyping = ['typing', 'type', 'code', 'word'].includes(page);
+    const section = isTyping
+      ? 'typing'
+      : ['week', 'words', 'notes'].includes(page)
+        ? page
         : 'today';
     document.querySelectorAll('nav a').forEach((a) => {
       if (a.hash === '#' + section) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
     document.title =
-      { week: 'Course', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[section] +
-      ' · Solo Master';
+      { typing: 'Typing', week: 'Course', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
+        section
+      ] + ' · Solo Master';
     const views = {
       today: home,
       day: home,
@@ -626,14 +635,18 @@ async function render() {
       notes,
       words,
     };
+    if (page === 'word' && !selectedWord) {
+      location.replace('#words');
+      return;
+    }
+    const trainer = isTyping ? await import('./typing.js') : null;
     const content = views[page] ? await views[page]() : '';
     if (mine !== generation) return;
     main.innerHTML = content;
     main.inert = false;
     main.dataset.view = page;
     main.focus({ preventScroll: true });
-    if (page === 'word' && selectedWord) typing(false, selectedWord);
-    else if (!views[page]) typing(page === 'code');
+    if (trainer) typing(trainer.startTyping, page, page === 'word' ? selectedWord : null);
     if (page === 'study')
       $('#studied').onclick = (e) =>
         guard(e.currentTarget, async () => {
