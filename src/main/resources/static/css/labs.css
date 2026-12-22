@@ -1,0 +1,230 @@
+.labs-page {
+  --labs-radius: 14px;
+}
+.labs-intro {
+  margin-bottom: 26px;
+}
+.labs-intro h1 {
+  font-size: clamp(26px, 4vw, 36px);
+}
+.labs-intro > p:last-child {
+  max-width: 62ch;
+}
+.labs-eyebrow,
+.labs-label {
+  font-size: 13px;
+  font-weight: 650;
+}
+.labs-eyebrow {
+  margin: 0 0 9px;
+  color: var(--blue);
+}
+.labs-eyebrow span {
+  margin-inline: 4px;
+  color: var(--muted);
+}
+.labs-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.labs-ticket,
+.labs-files {
+  min-width: 0;
+  padding: clamp(15px, 2.4vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--labs-radius);
+  background: var(--surface);
+}
+.labs-checkpoints {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  min-width: 0;
+  margin: 0 0 17px;
+  padding: 0;
+  border: 0;
+}
+.labs-checkpoints legend {
+  padding: 0 0 7px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.labs-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+  cursor: pointer;
+}
+.labs-choice:has(:checked) {
+  border-color: var(--blue);
+  background: var(--sky);
+}
+.labs-choice input {
+  margin: 5px 0 0;
+  accent-color: var(--blue);
+  flex: none;
+}
+.labs-choice span,
+.labs-choice small {
+  display: block;
+}
+.labs-choice strong {
+  font-size: 14px;
+}
+.labs-choice small {
+  font-size: 12px;
+}
+.labs-task {
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+.labs-task h2 {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.labs-task h2 code {
+  font-size: inherit;
+}
+.labs-task code,
+.labs-help code,
+.labs-locations code,
+.labs-footnote code {
+  color: var(--blue);
+}
+.labs-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.labs-columns li {
+  border-radius: 5px;
+  background: var(--sky);
+  padding: 1px 6px;
+}
+.labs-deliverable,
+.labs-footnote,
+.labs-files p,
+.labs-help ol {
+  font-size: 14px;
+}
+.labs-deliverable {
+  margin-top: 15px;
+  color: var(--ink);
+}
+.labs-footnote {
+  margin-top: 16px;
+}
+#prepare-lab {
+  margin-top: 12px;
+}
+.labs-files .labs-status {
+  font-size: 13px;
+}
+.labs-status:empty {
+  margin: 0;
+}
+.labs-status[data-error] {
+  color: #ffc183;
+}
+.labs-locations {
+  margin-top: 13px;
+}
+.labs-locations > div {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.labs-locations dt {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.labs-locations dd {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+.labs-locations dd code {
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 12px;
+}
+.labs-locations .btn,
+.labs-help .btn {
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.labs-help {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.labs-help summary {
+  color: var(--blue);
+  font-weight: 650;
+  font-size: 14px;
+}
+.labs-help h3 {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+.labs-help ol {
+  padding-left: 19px;
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.labs-help li + li {
+  margin-top: 5px;
+}
+.labs-help pre {
+  margin: 7px 0 9px;
+  padding: 9px;
+  border-radius: 7px;
+  background: var(--field);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.labs-page [hidden] {
+  display: none;
+}
+@media (max-width: 780px) {
+  .labs-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+}
+@media (max-width: 420px) {
+  main.wrap.labs-page {
+    padding-top: 21px;
+  }
+  .labs-intro {
+    margin-bottom: 17px;
+  }
+  .labs-choice {
+    padding-inline: 8px;
+  }
+}
+@media (pointer: coarse) {
+  .labs-locations .btn,
+  .labs-help .btn,
+  .labs-help summary {
+    min-height: 44px;
+  }
+}

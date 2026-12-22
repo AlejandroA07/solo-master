@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Developer Labs · Solo Master</title>
+    <link rel="icon" href="/mark.svg">
+    <link rel="stylesheet" href="/css/learning.css">
+    <link rel="stylesheet" href="/css/labs.css">
+    <script defer src="/js/labs.js"></script>
+</head>
+<body>
+<header th:replace="~{learning/navigation :: navigation(true)}"></header>
+<main class="wrap labs-page">
+    <div class="labs-intro">
+        <p class="labs-eyebrow">Developer Labs <span aria-hidden="true">/</span> SQL</p>
+        <h1>Investigate overnight job failures</h1>
+        <p>Support received several alerts overnight. Our system retries failed jobs automatically. Find out which jobs still need attention.</p>
+    </div>
+
+    <div class="labs-grid">
+        <section class="labs-ticket" aria-label="Assignment">
+            <fieldset class="labs-checkpoints">
+                <legend>Choose an assignment</legend>
+                <label class="labs-choice">
+                    <input type="radio" name="checkpoint" value="alert" checked>
+                    <span><strong>Single alert</strong><small>About 10 min</small></span>
+                </label>
+                <label class="labs-choice">
+                    <input type="radio" name="checkpoint" value="report">
+                    <span><strong>Morning report</strong><small>About 20–30 min</small></span>
+                </label>
+            </fieldset>
+
+            <div class="labs-task" aria-live="polite">
+                <div data-task="alert">
+                    <h2>Check the latest attempt for <code>sync_catalog</code></h2>
+                    <p>Return exactly one row for that job, including its status and error message. Include it even if the latest attempt succeeded.</p>
+                    <p class="labs-label">Return these columns</p>
+                    <ul class="labs-columns">
+                        <li><code>job_name</code></li><li><code>attempt</code></li>
+                        <li><code>status</code></li><li><code>error_message</code></li>
+                    </ul>
+                </div>
+                <div data-task="report" hidden>
+                    <h2>Find the jobs that still need attention</h2>
+                    <p>Return one row per job whose latest attempt failed. Use the error message from that attempt. Leave out jobs that recovered on a retry.</p>
+                    <p class="labs-label">Return these columns</p>
+                    <ul class="labs-columns">
+                        <li><code>job_name</code></li><li><code>attempt</code></li><li><code>error_message</code></li>
+                    </ul>
+                </div>
+                <p class="labs-deliverable">Save your query in <code data-solution-name>alert.sql</code>.</p>
+            </div>
+            <p class="labs-footnote">Each row in <code>job_runs</code> represents one attempt. Attempt numbers start at 1 for each job and increase on each retry.</p>
+        </section>
+
+        <section class="labs-files" aria-labelledby="labs-files-heading">
+            <h2 id="labs-files-heading">Practice files</h2>
+            <p>Open the SQLite database in DBeaver or Terminal. Edit the assigned SQL file in VS Code or your usual editor.</p>
+            <button type="button" class="btn primary" id="prepare-lab" disabled>Get practice files</button>
+            <p id="labs-status" class="labs-status" role="status"></p>
+            <div id="lab-locations" hidden>
+                <dl class="labs-locations">
+                    <div>
+                        <dt>Lab folder</dt>
+                        <dd><code data-path="folder"></code><button type="button" class="btn" data-copy="folder" aria-label="Copy lab folder path">Copy</button></dd>
+                    </div>
+                    <div>
+                        <dt>Database · <code>jobs.db</code></dt>
+                        <dd><code data-path="database"></code><button type="button" class="btn" data-copy="database" aria-label="Copy database path">Copy</button></dd>
+                    </div>
+                    <div>
+                        <dt>Explore · <code>explore.sql</code></dt>
+                        <dd><code data-path="explore"></code><button type="button" class="btn" data-copy="explore" aria-label="Copy explore SQL path">Copy</button></dd>
+                    </div>
+                    <div>
+                        <dt>Solution · <code data-solution-name>alert.sql</code></dt>
+                        <dd><code data-path="solution"></code><button type="button" class="btn" data-copy="solution" aria-label="Copy selected solution path">Copy</button></dd>
+                    </div>
+                </dl>
+            </div>
+            <details class="labs-help">
+                <summary>Help me get started</summary>
+                <h3>DBeaver</h3>
+                <ol>
+                    <li>Create a connection and choose <strong>SQLite</strong>. Paste the path to <code>jobs.db</code> into the database path field.</li>
+                    <li>Expand the connection and open the data view for <code>job_runs</code>. Look for nine rows.</li>
+                    <li>Use the SQL editor to try your query. Save the query in <code data-solution-name>alert.sql</code> in the lab folder.</li>
+                </ol>
+                <h3>Terminal</h3>
+                <p>Change to the lab folder, then open the practice database:</p>
+                <pre><code id="lab-command">cd "/path/to/overnight-jobs"
+sqlite3 -readonly jobs.db</code></pre>
+                <button type="button" class="btn" id="copy-lab-command" data-copy="command" hidden>Copy Terminal commands</button>
+                <p>At the <code>sqlite&gt;</code> prompt, run these commands to explore the rows and run your saved solution:</p>
+                <pre><code id="lab-sqlite">.headers on
+.mode column
+.read explore.sql
+.read alert.sql</code></pre>
+            </details>
+            <noscript><p>Enable JavaScript to choose an assignment and prepare the local practice files.</p></noscript>
+        </section>
+    </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<header xmlns:th="http://www.thymeleaf.org" th:fragment="navigation(labs)" th:with="home=${labs ? '/' : ''}">
+    <div class="wrap bar">
+        <a class="brand" href="/#today" th:href="${home + '#today'}"><img src="/mark.svg" height="34" width="34" alt="">Solo Master</a>
+        <nav aria-label="Main">
+            <a href="/#today" th:href="${home + '#today'}">Today</a>
+            <a href="/#typing" th:href="${home + '#typing'}">Typing</a>
+            <a href="/learning/labs" th:attr="aria-current=${labs ? 'page' : null}">Labs</a>
+            <a href="/#week" th:href="${home + '#week'}">Course</a>
+            <a href="/#notes" th:href="${home + '#notes'}">Notes</a>
+            <a href="/#words" th:href="${home + '#words'}">Vocabulary</a>
+            <a href="/research/new">Research</a>
+            <a href="/research/inbox">Inbox</a>
+        </nav>
+    </div>
+</header>
