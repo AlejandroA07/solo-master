@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: page(title='Research briefs', content=~{::main})}">
+<body>
+<main class="pb-3">
+    <h1>Research briefs</h1>
+    <p class="alert alert-warning" role="alert" th:if="${problem}" th:text="${problem}">Storage unavailable</p>
+    <form method="get" class="d-flex flex-wrap gap-2 align-items-center mb-3"
+          th:action="@{/research/briefs}" th:unless="${problem}">
+        <label for="decision-filter">Decision</label>
+        <div>
+            <select class="form-select" id="decision-filter" name="decision">
+                <option value="all" th:selected="${filter == 'all'}">All briefs</option>
+                <option th:each="option : ${decisions}" th:value="${option.key()}"
+                        th:selected="${filter == option.key()}" th:text="${option.label()}">Decision</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-outline-primary">Filter</button>
+    </form>
+
+    <th:block th:unless="${problem}">
+        <p th:if="${#lists.isEmpty(cards)}">No briefs match this filter.</p>
+        <table class="table align-middle" th:unless="${#lists.isEmpty(cards)}">
+            <thead>
+            <tr><th scope="col">Brief</th><th scope="col">Decision</th></tr>
+            </thead>
+            <tbody>
+            <tr th:each="card : ${cards}">
+                <td><a th:href="@{/research/briefs/{name}(name=${card.name})}" th:text="${card.title}">Open brief</a></td>
+                <td th:text="${card.editable} ? ${card.decision.label()} : 'Custom properties'">Decision</td>
+            </tr>
+            </tbody>
+        </table>
+        <a class="btn btn-outline-secondary" th:if="${next}"
+           th:href="@{/research/briefs(decision=${filter}, before=${next})}">Older briefs</a>
+    </th:block>
+</main>
+</body>
+</html>

@@ -4,13 +4,27 @@
 <body>
 <main role="main" class="pb-3">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-        <h1 class="h3 mb-0" data-testid="brief-name" th:text="${name}">Brief</h1>
+        <h1 class="h3 mb-0" data-testid="brief-name" th:text="${review.title}">Brief</h1>
         <div>
             <a class="btn btn-outline-primary" th:href="${obsidianUri}"
                data-testid="open-in-obsidian">Open in Obsidian</a>
-            <a class="btn btn-outline-secondary" th:href="@{/research/new}">New research</a>
+            <a class="btn btn-outline-secondary" th:href="@{/research/briefs}">All briefs</a>
         </div>
     </div>
+    <p class="alert alert-warning" role="alert" th:if="${problem}" th:text="${problem}">Review problem</p>
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3"
+          th:if="${review.editable}" th:action="@{/research/briefs/{name}/review(name=${name})}">
+        <input type="hidden" name="version" th:value="${version}">
+        <label for="brief-decision">Decision</label>
+        <div>
+            <select class="form-select" id="brief-decision" name="decision">
+                <option th:each="option : ${decisions}" th:value="${option.key()}"
+                        th:selected="${option == review.decision}" th:text="${option.label()}">Decision</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Save decision</button>
+    </form>
+    <p class="form-text" th:unless="${review.editable}">Review custom properties in Obsidian.</p>
     <pre class="brief" data-testid="brief-markdown" th:text="${markdown}">Brief</pre>
 </main>
 </body>

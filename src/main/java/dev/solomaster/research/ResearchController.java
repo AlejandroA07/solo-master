@@ -2,12 +2,14 @@ package dev.solomaster.research;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,13 +17,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.view.RedirectView;
 
-/** Research slice 1 pages: new research and the brief view. Anonymous, loopback only. */
+/** Research creation and review for the single local learner on loopback. */
 @Controller
 @RequestMapping("/research")
 class ResearchController {
 
   private static final Logger log = LoggerFactory.getLogger(ResearchController.class);
+  private static final int REVIEW_PAGE_SIZE = 50;
 
   private final BriefService briefs;
   private final ResearchVault vault;
@@ -99,13 +103,78 @@ class ResearchController {
 
   @GetMapping("/briefs/{name}")
   ModelAndView brief(@PathVariable String name) {
+    return briefPage(name, null, HttpStatus.OK);
+  }
+
+  @GetMapping("/briefs")
+  ModelAndView reviews(
+      @RequestParam(defaultValue = "all") String decision,
+      @RequestParam(required = false) String before) {
+    if (before != null && !ResearchVault.isBriefName(before)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    BriefReview.Decision filter = decision.equals("all") ? null : requireDecision(decision);
+    var cards = vault.reviews(filter, before, REVIEW_PAGE_SIZE + 1);
+    boolean more = cards.size() > REVIEW_PAGE_SIZE;
+    var page = new ModelAndView("research/briefs");
+    page.addObject("cards", more ? cards.subList(0, REVIEW_PAGE_SIZE) : cards);
+    page.addObject("decisions", Arrays.asList(BriefReview.Decision.values()));
+    page.addObject("filter", decision);
+    page.addObject("next", more ? cards.get(REVIEW_PAGE_SIZE - 1).name() : null);
+    return page;
+  }
+
+  @PostMapping("/briefs/{name}/review")
+  ModelAndView saveReview(
+      @PathVariable String name, @RequestParam String decision, @RequestParam String version) {
+    if (!ResearchVault.isBriefName(name) || !version.matches("[a-f0-9]{64}")) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    ResearchVault.ReviewResult saved;
+    try {
+      saved = vault.review(name, version, requireDecision(decision));
+    } catch (ResearchInputException e) {
+      return briefPage(name, e.getMessage(), HttpStatus.CONFLICT);
+    }
+    return switch (saved) {
+      case MISSING -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      case CHANGED ->
+          briefPage(
+              name,
+              "This brief changed since you opened it. Review the current version and try again.",
+              HttpStatus.CONFLICT);
+      case SAVED -> {
+        var redirect = new RedirectView("/research/briefs/" + name, true);
+        redirect.setStatusCode(HttpStatus.SEE_OTHER);
+        yield new ModelAndView(redirect);
+      }
+    };
+  }
+
+  @ExceptionHandler(UncheckedIOException.class)
+  ModelAndView briefStorageUnavailable() {
+    var page = new ModelAndView("research/briefs", new ModelMap(), HttpStatus.SERVICE_UNAVAILABLE);
+    page.addObject("problem", "Brief storage is unavailable. Check the configured Obsidian vault.");
+    return page;
+  }
+
+  private ModelAndView briefPage(String name, String problem, HttpStatus status) {
     String markdown =
         vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     ModelMap model = new ModelMap();
     model.put("name", name);
     model.put("markdown", markdown);
     model.put("obsidianUri", vault.obsidianUri(name));
-    return new ModelAndView("research/brief", model);
+    model.put("review", new BriefReview(markdown).summary(name));
+    model.put("decisions", Arrays.asList(BriefReview.Decision.values()));
+    model.put("version", BriefService.sha256(markdown));
+    model.put("problem", problem);
+    return new ModelAndView("research/brief", model, status);
+  }
+
+  private static BriefReview.Decision requireDecision(String key) {
+    return BriefReview.Decision.fromKey(key)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
   }
 
   private static ModelAndView form(BriefService.Request request, String error, HttpStatus status) {

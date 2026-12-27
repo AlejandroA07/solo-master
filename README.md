@@ -30,6 +30,10 @@ If **New research** cannot write a brief, it shows whether it saved the submissi
 Select **Run now** to retry from the inbox. The private recovery copy stays in the vault until
 a brief has been saved.
 
+Open **Briefs** to review past research. On a brief, choose **Try**, **Keep for reference**,
+or **Archive**, then save. Filter the list by decision to return to work you set aside. Decisions
+live in the Obsidian brief, and **Unreviewed** puts a brief back in the review queue.
+
 ## Using the pilot
 
 The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.
