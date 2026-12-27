@@ -30,7 +30,7 @@ class ResearchVaultTests {
   @Test
   void findsTheSourcesThatAlreadyHaveABrief() throws IOException {
     ResearchVault vault = vault();
-    assertThat(vault.briefedSources()).isEmpty();
+    assertThat(vault.briefIndex().sources()).isEmpty();
 
     Path briefs = Files.createDirectories(vaultDir.resolve("SoloMaster/Research/Briefs"));
     Files.writeString(
@@ -53,7 +53,7 @@ class ResearchVaultTests {
         briefs.resolve("notes.md"), "---\nsource_url: https://youtu.be/ddddddddddd\n---\n", UTF_8);
     Files.write(briefs.resolve("2026-11-05-binary.md"), new byte[] {(byte) 0xff, (byte) 0xfe});
 
-    assertThat(vault.briefedSources())
+    assertThat(vault.briefIndex().sources())
         .containsOnly(
             java.util.Map.entry(
                 "https://www.youtube.com/watch?v=aaaaaaaaaaa", "2026-11-01-loops.md"),

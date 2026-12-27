@@ -19,6 +19,8 @@ class InboxRun {
 
   static final String PLAYLIST = "playlist";
   static final String CLIPPER = "clipper";
+  static final String INBOX_LINK = "inbox-link";
+  static final String SUBMISSION = "submission";
   static final int MAX_ITEMS_PER_RUN = 10;
 
   private static final Logger log = LoggerFactory.getLogger(InboxRun.class);
@@ -27,6 +29,7 @@ class InboxRun {
   private final RunItems items;
   private final BriefService briefs;
   private final ResearchVault vault;
+  private final ResearchIntake intake;
   private final Executor executor;
   private final Clock clock;
   private final AtomicBoolean running = new AtomicBoolean();
@@ -43,6 +46,7 @@ class InboxRun {
     this.items = items;
     this.briefs = briefs;
     this.vault = vault;
+    this.intake = new ResearchIntake(vault);
     this.executor = executor;
     this.clock = clock;
   }
@@ -95,28 +99,96 @@ class InboxRun {
   }
 
   private void run() {
-    Map<String, String> briefed = vault.briefedSources();
+    ResearchVault.BriefIndex index = vault.briefIndex();
+    Map<String, String> briefed = index.sources();
+    Map<String, String> byVideo = new HashMap<>();
+    briefed.forEach(
+        (url, name) -> YouTubeLinks.videoId(url).ifPresent(id -> byVideo.putIfAbsent(id, name)));
     if (playlistProblem() == null) {
       try {
-        queueNewVideos(briefed);
+        for (YouTubePlaylist.Video video : playlist.videos()) {
+          queue(PLAYLIST, video.videoId(), video.title(), byVideo.get(video.videoId()));
+        }
       } catch (YouTubePlaylist.UnavailableException e) {
         noteProblem(e.getMessage());
       }
     }
     Map<String, ClippedArticles.Clip> clips = queueNewClips(briefed);
-    for (RunItems.RunItem item : items.pending(MAX_ITEMS_PER_RUN)) {
+    queueInboxLinks(briefed, byVideo, clips);
+    queueSavedSubmissions(index.submissions());
+    for (RunItems.RunItem item : items.pending(MAX_ITEMS_PER_RUN, INBOX_LINK)) {
       if (!process(item, clips.get(item.itemKey()))) {
         return;
       }
     }
   }
 
-  private void queueNewVideos(Map<String, String> briefed) {
-    Map<String, String> byVideo = new HashMap<>();
-    briefed.forEach(
-        (url, name) -> YouTubeLinks.videoId(url).ifPresent(id -> byVideo.putIfAbsent(id, name)));
-    for (YouTubePlaylist.Video video : playlist.videos()) {
-      queue(PLAYLIST, video.videoId(), video.title(), byVideo.get(video.videoId()));
+  private void queueInboxLinks(
+      Map<String, String> briefed,
+      Map<String, String> byVideo,
+      Map<String, ClippedArticles.Clip> clips) {
+    try {
+      for (ResearchIntake.Link link : intake.links()) {
+        var videoId = YouTubeLinks.videoId(link.url());
+        if (videoId.isPresent()) {
+          String id = videoId.get();
+          queue(PLAYLIST, id, link.title(), byVideo.get(id));
+        } else if (!clips.containsKey(link.url()) || briefed.containsKey(link.url())) {
+          queue(INBOX_LINK, link.url(), link.title(), briefed.get(link.url()));
+        }
+      }
+    } catch (IOException e) {
+      noteProblem(
+          "Couldn't read research-inbox.md. Use a regular UTF-8 Markdown file up to 64 KB.");
+    }
+  }
+
+  private void queueSavedSubmissions(Map<String, String> briefed) {
+    try {
+      for (String key : intake.savedKeys()) {
+        String name = briefed.get(key);
+        queue(SUBMISSION, key, "Saved submission", name);
+        if (name != null) {
+          removeSavedSubmission(key);
+        }
+      }
+    } catch (IOException | UncheckedIOException e) {
+      noteProblem("Couldn't read saved submissions. Check the Pending folder in the vault.");
+    }
+  }
+
+  void retain(BriefService.Request request, String reason) throws IOException {
+    String key = intake.save(request);
+    String title =
+        request.title() == null || request.title().isBlank()
+            ? "Saved submission"
+            : request.title().replaceAll("\\p{Cntrl}+", " ").strip();
+    items.addFailed(SUBMISSION, key, title, reason, clock.instant());
+  }
+
+  void completeSubmission(String key, String url, String name) throws IOException {
+    items.markExistingDone(SUBMISSION, key, name, clock.instant());
+    reconcileLink(url, name);
+    intake.remove(key);
+  }
+
+  private void reconcileLink(String url, String name) {
+    if (url != null && !url.isBlank()) {
+      String source = url.strip();
+      var video = YouTubeLinks.videoId(source);
+      if (video.isPresent()) {
+        items.markExistingDone(PLAYLIST, video.get(), name, clock.instant());
+      } else {
+        items.markExistingDone(INBOX_LINK, source, name, clock.instant());
+      }
+    }
+  }
+
+  private void removeSavedSubmission(String key) {
+    try {
+      intake.remove(key);
+    } catch (IOException e) {
+      noteProblem("A completed submission still has a recovery copy in Pending.");
     }
   }
 
@@ -154,6 +226,8 @@ class InboxRun {
   /** Writes one brief; returns false when the run should stop because no model can answer. */
   private boolean process(RunItems.RunItem item, ClippedArticles.Clip clip) {
     try {
+      BriefService.Request submitted =
+          SUBMISSION.equals(item.channel()) ? intake.submission(item.itemKey()) : null;
       String name =
           switch (item.channel()) {
             case PLAYLIST -> {
@@ -162,12 +236,19 @@ class InboxRun {
                   new BriefService.Request("https://www.youtube.com/watch?v=" + videoId, "", ""));
             }
             case CLIPPER -> briefs.createArticle(readClip(clip));
+            case SUBMISSION -> briefs.create(submitted, item.itemKey());
             default -> throw new IllegalStateException("Unknown research intake channel");
           };
       items.markDone(item.id(), name, clock.instant());
+      if (submitted != null) {
+        reconcileLink(submitted.link(), name);
+        removeSavedSubmission(item.itemKey());
+      } else if (CLIPPER.equals(item.channel())) {
+        reconcileLink(item.itemKey(), name);
+      }
       return true;
     } catch (TranscriptUnavailableException e) {
-      log.info("Run now: transcript unavailable for {}: {}", item.itemKey(), e.reason());
+      log.info("Run now: transcript unavailable for item {}: {}", item.id(), e.reason());
       items.markFailed(
           item.id(),
           "Couldn't get captions for this video. Paste its transcript in New research instead.",

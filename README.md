@@ -22,6 +22,14 @@ writes an unreviewed brief with a link to a source copy in the vault. The origin
 Clips with the same source URL share one inbox item. The optional Research playlist shares the
 limit of ten items per run. Failed items can retry on a later run.
 
+You can also put one URL per line in `SoloMaster/Research/research-inbox.md`. Plain URLs,
+Markdown bullets and labelled Markdown links work. **Run now** reads the file and keeps it intact.
+YouTube links can use captions. Other links wait for a clip or pasted text.
+
+If **New research** cannot write a brief, it shows whether it saved the submission for retry.
+Select **Run now** to retry from the inbox. The private recovery copy stays in the vault until
+a brief has been saved.
+
 ## Using the pilot
 
 The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.

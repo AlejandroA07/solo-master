@@ -6,7 +6,6 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.StringReader;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -126,7 +125,7 @@ final class ClippedArticles {
     }
     Map<String, Node> properties = properties(header.group(1));
     String url = scalar(properties.get("source")).strip();
-    if (!isArticleUrl(url)) {
+    if (!ResearchIntake.isWebUrl(url) || YouTubeLinks.videoId(url).isPresent()) {
       throw new ResearchInputException("This clip needs a web article URL in its source property.");
     }
     String filename = note.getFileName().toString();
@@ -182,21 +181,6 @@ final class ClippedArticles {
               .toList());
     }
     return scalar(node);
-  }
-
-  private static boolean isArticleUrl(String url) {
-    if (url.length() > BriefService.MAX_LINK_LENGTH) {
-      return false;
-    }
-    try {
-      URI uri = URI.create(url);
-      return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-          && uri.getHost() != null
-          && uri.getUserInfo() == null
-          && YouTubeLinks.videoId(url).isEmpty();
-    } catch (IllegalArgumentException e) {
-      return false;
-    }
   }
 
   private static String oneLine(String value) {

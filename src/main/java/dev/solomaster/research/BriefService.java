@@ -53,6 +53,10 @@ class BriefService {
 
   /** Creates the brief and returns its note name. */
   String create(Request request) {
+    return create(request, null);
+  }
+
+  String create(Request request, String submission) {
     Instant started = clock.instant();
     String link = blankToNull(request.link());
     String title = singleLine(blankToNull(request.title()));
@@ -100,7 +104,8 @@ class BriefService {
             source,
             videoId.isPresent() ? "youtube" : "text",
             transcriptSource),
-        started);
+        started,
+        submission);
   }
 
   String createArticle(ClippedArticles.Article article) {
@@ -114,10 +119,11 @@ class BriefService {
             article.text(),
             "article",
             "obsidian-web-clipper"),
-        clock.instant());
+        clock.instant(),
+        null);
   }
 
-  private String write(Source source, Instant started) {
+  private String write(Source source, Instant started, String submission) {
     ModelClient.ModelReply reply =
         model.complete(
             BriefPrompt.build(vault.setupContext(), source.title(), source.url(), source.text()),
@@ -144,7 +150,8 @@ class BriefService {
             + "\ntranscript_source: "
             + source.transcriptSource()
             + "\ncontent_hash: "
-            + quoted("sha256:" + sha256(source.text()));
+            + quoted("sha256:" + sha256(source.text()))
+            + (submission == null ? "" : "\nsubmission_id: " + quoted(submission));
     String frontMatter =
         provenance
             + "\nprovider: "
@@ -230,7 +237,7 @@ class BriefService {
     return "\"" + clean.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
   }
 
-  private static String sha256(String value) {
+  static String sha256(String value) {
     try {
       return HexFormat.of()
           .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(UTF_8)));

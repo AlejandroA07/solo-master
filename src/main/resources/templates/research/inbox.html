@@ -7,9 +7,10 @@
     <meta http-equiv="refresh" content="5" th:if="${running}" />
 
     <h1 data-testid="inbox-heading">Research inbox</h1>
-    <p>Run now collects articles saved to <code>SoloMaster/Research/Clipped/</code> in Obsidian
-        and videos from your Research playlist. It sends their saved text or captions to your
-        configured model to write up to <span th:text="${maxItems}">10</span> briefs per run.</p>
+    <p>Run now collects articles from <code>Clipped/</code>, videos from your Research playlist
+        and links from <code>research-inbox.md</code> in the vault’s Research folder. It also
+        retries saved submissions. Each run sends up to <span th:text="${maxItems}">10</span>
+        sources to your configured model.</p>
 
     <div class="alert alert-warning" role="alert" th:if="${setupProblem}"
          data-testid="inbox-setup-problem" th:text="${setupProblem}">Setup problem</div>
@@ -28,8 +29,8 @@
             Writing briefs, one at a time. Each can take a few minutes; this page updates itself.</span>
     </form>
 
-    <p th:if="${#lists.isEmpty(items)}" data-testid="inbox-empty">Clip an article or save a video to
-        your Research playlist, then press Run now.</p>
+    <p th:if="${#lists.isEmpty(items)}" data-testid="inbox-empty">Clip an article, save a video or
+        add a link to <code>research-inbox.md</code>, then press Run now.</p>
 
     <table class="table align-middle" th:unless="${#lists.isEmpty(items)}" data-testid="inbox-items">
         <thead>
@@ -43,12 +44,17 @@
         <tr th:each="item : ${items}" th:attr="data-status=${item.status}">
             <td>
                 <div th:text="${item.title}">Title</div>
-                <div class="small text-muted"
-                     th:text="${item.channel == 'clipper'} ? 'Clipped article' : 'YouTube video'">Source type</div>
+                <div class="small text-muted" th:switch="${item.channel}">
+                    <span th:case="'clipper'">Clipped article</span>
+                    <span th:case="'submission'">Saved submission</span>
+                    <span th:case="'inbox-link'">Inbox file link</span>
+                    <span th:case="*">YouTube video</span>
+                </div>
             </td>
             <td>
                 <span class="badge text-bg-success" th:if="${item.status == 'done'}">Briefed</span>
-                <span class="badge text-bg-secondary" th:if="${item.status == 'queued'}">Queued</span>
+                <span class="badge text-bg-secondary" th:if="${item.status == 'queued'}"
+                      th:text="${item.channel == 'inbox-link'} ? 'Needs text' : 'Queued'">Queued</span>
                 <span class="badge text-bg-danger" th:if="${item.status == 'failed'}">Failed</span>
             </td>
             <td>
@@ -56,6 +62,9 @@
                     brief</a>
                 <div th:if="${item.lastError}" class="small text-danger inbox-error"
                      th:text="${item.lastError}">Reason</div>
+                <div th:if="${item.channel == 'inbox-link' and item.status == 'queued'}" class="small">
+                    Clip this page in Obsidian or paste its text in <a th:href="@{/research/new}">New research</a>.
+                </div>
                 <div th:if="${item.status == 'failed'}" class="small text-muted"
                      th:text="|Tried ${item.attempts} time(s). Waiting to retry.|">Tried</div>
             </td>

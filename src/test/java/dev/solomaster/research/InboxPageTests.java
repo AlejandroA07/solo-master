@@ -24,9 +24,11 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 
 /** Run now through the real running app, with the playlist, captions and model faked. */
@@ -144,7 +146,8 @@ class InboxPageTests {
     model.down.set(false);
     model.calls.set(0);
     model.lastPrompt = null;
-    for (String folder : List.of("Briefs", "Sources", "Clipped")) {
+    Files.deleteIfExists(vaultDir.resolve("SoloMaster/Research/research-inbox.md"));
+    for (String folder : List.of("Briefs", "Sources", "Clipped", "Pending")) {
       Path notes = vaultDir.resolve("SoloMaster/Research/" + folder);
       if (Files.isSymbolicLink(notes)) {
         Files.delete(notes);
@@ -172,7 +175,7 @@ class InboxPageTests {
         "Newer",
         java.time.Instant.parse("2026-12-28T08:44:41.123456Z"));
 
-    assertThat(items.pending(10))
+    assertThat(items.pending(10, InboxRun.INBOX_LINK))
         .extracting(RunItems.RunItem::title)
         .containsExactly("Older", "Newer");
     assertThat(items.recent(10))
@@ -189,6 +192,100 @@ class InboxPageTests {
         .contains("data-testid=\"inbox-empty\"")
         .contains("data-testid=\"run-now\"")
         .contains("href=\"/research/inbox\"");
+  }
+
+  @Test
+  void readsTheInboxFileWithoutEditingItAndPairsArticlesWithClips() throws IOException {
+    playlist.setupProblem = "Playlist optional.";
+    String markdown =
+        """
+        # Research
+        - [A video](https://youtu.be/aaaaaaaaaaa)
+        - https://www.youtube.com/watch?v=aaaaaaaaaaa
+        - [Article to read](https://example.test/article)
+        private context belongs in the vault
+        ```
+        https://youtu.be/bbbbbbbbbbb
+        ```
+        """;
+    Path research = Files.createDirectories(vaultDir.resolve("SoloMaster/Research"));
+    Path file = Files.writeString(research.resolve("research-inbox.md"), markdown);
+
+    runNow(null);
+    assertThat(page()).contains("A video", "Article to read", "Needs text");
+    assertThat(statuses()).containsExactly(RunItems.DONE, RunItems.QUEUED);
+    assertThat(model.calls.get()).isEqualTo(1);
+    assertThat(model.lastPrompt.user()).doesNotContain("private context");
+    assertThat(Files.readString(file)).isEqualTo(markdown);
+
+    clip("Article.md", article(ARTICLE_URL));
+    runNow(null);
+    assertThat(statuses()).containsExactly(RunItems.DONE, RunItems.DONE, RunItems.DONE);
+    assertThat(briefNames()).hasSize(2);
+    assertThat(model.calls.get()).isEqualTo(2);
+    assertThat(Files.readString(file)).isEqualTo(markdown);
+  }
+
+  @Test
+  void rejectsASymlinkedInboxFile() throws IOException {
+    Path outside =
+        Files.writeString(dbDir.resolve("outside-inbox.md"), "https://youtu.be/aaaaaaaaaaa");
+    Path research = Files.createDirectories(vaultDir.resolve("SoloMaster/Research"));
+    Files.createSymbolicLink(research.resolve("research-inbox.md"), outside);
+
+    runNow(null);
+
+    assertThat(statuses()).isEmpty();
+    assertThat(model.calls.get()).isZero();
+    assertThat(page())
+        .contains("Couldn&#39;t read research-inbox.md")
+        .doesNotContain(outside.toString());
+  }
+
+  @Test
+  void keepsAFailedFormSubmissionAndRetriesTheOriginalText() throws IOException {
+    model.down.set(true);
+    assertThat(submitArticle("https://elsewhere.test", "Foreign request").status()).isEqualTo(403);
+    assertThat(statuses()).isEmpty();
+    assertThat(submitArticle(null, ARTICLE_TEXT).status()).isEqualTo(503);
+    assertThat(submitArticle(null, ARTICLE_TEXT).status()).isEqualTo(503);
+    assertThat(statuses()).containsExactly(RunItems.FAILED);
+    assertThat(page())
+        .contains("Saved submission", "Retained article", "model-a: out of free quota")
+        .doesNotContain(ARTICLE_TEXT);
+    Path pending = vaultDir.resolve("SoloMaster/Research/Pending");
+    try (Stream<Path> files = Files.list(pending)) {
+      assertThat(files.count()).isEqualTo(1);
+    }
+
+    model.down.set(false);
+    runNow(null);
+    assertThat(statuses()).containsExactly(RunItems.DONE);
+    assertThat(model.lastPrompt.user()).contains(ARTICLE_TEXT);
+    assertThat(
+            Files.readString(
+                briefFor(db.sql("SELECT item_key FROM run_item").query(String.class).single())))
+        .contains("submission_id:");
+    try (Stream<Path> files = Files.list(pending)) {
+      assertThat(files.count()).isZero();
+    }
+    runNow(null);
+    assertThat(model.calls.get()).isEqualTo(3);
+    assertThat(briefNames()).hasSize(1);
+  }
+
+  @Test
+  void aSuccessfulFormRetryClearsTheQueuedRetry() {
+    model.down.set(true);
+    assertThat(submitArticle(null, ARTICLE_TEXT).status()).isEqualTo(503);
+
+    model.down.set(false);
+    assertThat(submitArticle(null, ARTICLE_TEXT).status()).isEqualTo(302);
+    runNow(null);
+
+    assertThat(statuses()).containsExactly(RunItems.DONE);
+    assertThat(briefNames()).hasSize(1);
+    assertThat(model.calls.get()).isEqualTo(2);
   }
 
   @Test
@@ -511,6 +608,26 @@ class InboxPageTests {
                 headers.add("Origin", origin);
               }
             })
+        .exchange(
+            (request, response) ->
+                new Result(
+                    response.getStatusCode().value(), response.getHeaders().getFirst("Location")));
+  }
+
+  private Result submitArticle(String origin, String text) {
+    var form = new LinkedMultiValueMap<String, String>();
+    form.add("link", ARTICLE_URL);
+    form.add("title", "Retained article");
+    form.add("text", text);
+    return http()
+        .post()
+        .uri("/research")
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .headers(
+            headers -> {
+              if (origin != null) headers.add("Origin", origin);
+            })
+        .body(form)
         .exchange(
             (request, response) ->
                 new Result(

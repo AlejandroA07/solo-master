@@ -35,7 +35,7 @@ class ResearchVault {
       Pattern.compile("\\d{4}-\\d{2}-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\\.md");
 
   private static final int MAX_SLUG_LENGTH = 60;
-  private static final int FRONT_MATTER_LINES = 40;
+  private static final int FRONT_MATTER_BYTES = 16_384;
   private static final String SETUP_TEMPLATE =
       """
       # My setup
@@ -132,27 +132,32 @@ class ResearchVault {
     }
   }
 
-  /** Source URLs already briefed, including notes written before the inbox database existed. */
-  Map<String, String> briefedSources() {
+  record BriefIndex(Map<String, String> sources, Map<String, String> submissions) {}
+
+  /** Existing briefs restore the queue's completion state even after a database rebuild. */
+  BriefIndex briefIndex() {
     Map<String, String> sources = new LinkedHashMap<>();
+    Map<String, String> submissions = new LinkedHashMap<>();
     try {
       Path briefs = readFolder("Briefs");
       if (briefs == null) {
-        return sources;
+        return new BriefIndex(sources, submissions);
       }
       try (Stream<Path> notes = Files.list(briefs)) {
         for (Path note : notes.sorted().toList()) {
           String name = note.getFileName().toString();
           if (NOTE_NAME.matcher(name).matches()
               && Files.isRegularFile(note, LinkOption.NOFOLLOW_LINKS)) {
-            sourceUrl(note).ifPresent(url -> sources.putIfAbsent(url, name));
+            List<String> header = briefHeader(note);
+            property(header, "source_url:").ifPresent(url -> sources.putIfAbsent(url, name));
+            property(header, "submission_id:").ifPresent(id -> submissions.putIfAbsent(id, name));
           }
         }
       }
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    return sources;
+    return new BriefIndex(sources, submissions);
   }
 
   /** Finds an existing research folder without following links below the configured vault. */
@@ -160,7 +165,7 @@ class ResearchVault {
     if (!isConfigured()) {
       return null;
     }
-    Path directory = contained(research, name);
+    Path directory = name.isEmpty() ? research : contained(research, name);
     Path current = vault;
     for (Path part : vault.relativize(directory)) {
       current = current.resolve(part);
@@ -174,30 +179,30 @@ class ResearchVault {
     return directory;
   }
 
-  /** The {@code source_url} value from a note's front-matter, if it has one. */
-  private static Optional<String> sourceUrl(Path note) throws IOException {
-    try (Stream<String> lines = Files.lines(note, UTF_8)) {
-      List<String> head = lines.limit(FRONT_MATTER_LINES).toList();
-      if (head.isEmpty() || !head.get(0).equals("---")) {
-        return Optional.empty();
-      }
-      for (String line : head.subList(1, head.size())) {
-        if (line.equals("---")) {
-          break;
-        }
-        if (line.startsWith("source_url:")) {
-          String value = line.substring("source_url:".length()).strip();
-          if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-            value = value.substring(1, value.length() - 1);
-          }
-          return value.isEmpty() ? Optional.empty() : Optional.of(value);
+  private static List<String> briefHeader(Path note) throws IOException {
+    try (var input = Files.newInputStream(note, LinkOption.NOFOLLOW_LINKS)) {
+      List<String> lines = new String(input.readNBytes(FRONT_MATTER_BYTES), UTF_8).lines().toList();
+      if (!lines.isEmpty() && lines.get(0).equals("---")) {
+        int end = lines.subList(1, lines.size()).indexOf("---");
+        if (end >= 0) {
+          return lines.subList(1, end + 1);
         }
       }
-      return Optional.empty();
-    } catch (UncheckedIOException e) {
-      // Not valid UTF-8: not a brief this app wrote, so it has no source to match.
-      return Optional.empty();
+      return List.of();
     }
+  }
+
+  private static Optional<String> property(List<String> header, String key) {
+    for (String line : header) {
+      if (line.startsWith(key)) {
+        String value = line.substring(key.length()).strip();
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+          value = value.substring(1, value.length() - 1);
+        }
+        return value.isEmpty() ? Optional.empty() : Optional.of(value);
+      }
+    }
+    return Optional.empty();
   }
 
   /** An {@code obsidian://} link that opens the brief in the Obsidian app. */
@@ -233,7 +238,7 @@ class ResearchVault {
     return value.substring(start, end);
   }
 
-  private Path folder(String name) {
+  Path folder(String name) {
     if (!isConfigured()) {
       throw new IllegalStateException("Vault path is not configured");
     }

@@ -1,7 +1,10 @@
 package dev.solomaster.research;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
@@ -22,10 +25,12 @@ class ResearchController {
 
   private final BriefService briefs;
   private final ResearchVault vault;
+  private final InboxRun inbox;
 
-  ResearchController(BriefService briefs, ResearchVault vault) {
+  ResearchController(BriefService briefs, ResearchVault vault, InboxRun inbox) {
     this.briefs = briefs;
     this.vault = vault;
+    this.inbox = inbox;
   }
 
   @GetMapping("/new")
@@ -46,24 +51,50 @@ class ResearchController {
           HttpStatus.SERVICE_UNAVAILABLE);
     }
     try {
-      return new ModelAndView("redirect:/research/briefs/" + briefs.create(request));
+      String key = ResearchIntake.submissionKey(request);
+      String name = briefs.create(request, key);
+      try {
+        inbox.completeSubmission(key, link, name);
+      } catch (IOException | DataAccessException e) {
+        // The vault brief is already saved. Run now can reconcile it later.
+        log.warn("Could not update the Research inbox after writing a brief");
+      }
+      return new ModelAndView("redirect:/research/briefs/" + name);
     } catch (ResearchInputException e) {
       return form(request, e.getMessage(), HttpStatus.BAD_REQUEST);
     } catch (TranscriptUnavailableException e) {
       log.info("Transcript unavailable: {}", e.reason());
-      return form(
-          request,
-          "Couldn't get captions for this video. Paste the transcript text below and try again.",
-          HttpStatus.UNPROCESSABLE_CONTENT);
+      String message =
+          "Couldn't get captions for this video. Paste its transcript below to try again.";
+      return retain(request, message, message, HttpStatus.UNPROCESSABLE_CONTENT);
     } catch (ModelUnavailableException e) {
+      String message = "No model could write the brief.";
       ModelAndView page =
-          form(
+          retain(
               request,
-              "No model could write the brief. Each model was tried in order:",
+              message,
+              message + "\n" + String.join("\n", e.failures()),
               HttpStatus.SERVICE_UNAVAILABLE);
       page.addObject("modelFailures", e.failures());
       return page;
+    } catch (UncheckedIOException e) {
+      String message = "The brief could not be saved. Check the vault and try again.";
+      return retain(request, message, message, HttpStatus.SERVICE_UNAVAILABLE);
     }
+  }
+
+  private ModelAndView retain(
+      BriefService.Request request, String message, String reason, HttpStatus status) {
+    ModelAndView page = form(request, message, status);
+    try {
+      inbox.retain(request, reason);
+      page.addObject("savedForRetry", true);
+    } catch (IOException | UncheckedIOException | DataAccessException | IllegalStateException e) {
+      page.addObject(
+          "retryStorageProblem",
+          "Couldn't confirm the inbox save. Copy your draft or retry from this page.");
+    }
+    return page;
   }
 
   @GetMapping("/briefs/{name}")

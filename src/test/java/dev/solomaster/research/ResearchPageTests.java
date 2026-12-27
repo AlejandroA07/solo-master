@@ -242,6 +242,7 @@ class ResearchPageTests {
     assertThat(result.status()).isEqualTo(503);
     assertThat(result.body())
         .contains("No model could write the brief")
+        .contains("Saved for retry.")
         .contains("model-a: out of free quota or rate limited (HTTP 429)");
   }
 
