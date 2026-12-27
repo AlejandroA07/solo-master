@@ -34,6 +34,10 @@ The first database week starts Monday 21 December 2026 in Stockholm. A warm-up a
 
 Open **Labs** and choose **Single alert** or **Morning report**. Select **Get practice files**, open `jobs.db` in DBeaver or Terminal, and inspect `job_runs`. Save your query in the file shown for that assignment. **Help me get started** has connection steps and copyable Terminal commands. This pilot uses manual checks in your own tools.
 
+After investigating, use **Write a handover** to summarise the latest attempts for Support.
+Write your own update before opening the example. **Save to Notes** stores your handover in
+Solo Master and the configured Obsidian vault.
+
 The default lab folder is `.scratch/labs/overnight-jobs/`. Set `SOLOMASTER_LABS_PATH` to choose another parent folder. Repeating setup fills in missing files and preserves files you already have. Back up your saved SQL separately from the Solo Master application database.
 
 ## Backup and recovery

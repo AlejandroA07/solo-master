@@ -54,6 +54,24 @@
                 <p class="labs-deliverable">Save your query in <code data-solution-name>alert.sql</code>.</p>
             </div>
             <p class="labs-footnote">Each row in <code>job_runs</code> represents one attempt. Attempt numbers start at 1 for each job and increase on each retry.</p>
+
+            <form id="lab-handover" class="labs-handover">
+                <h2>Write a handover</h2>
+                <label for="handover-text">Tell Support what needs attention and what to do next in two sentences.</label>
+                <textarea id="handover-text" rows="4" maxlength="4000" required></textarea>
+                <div class="actions">
+                    <button type="button" class="btn" id="show-handover" aria-expanded="false" aria-controls="handover-example" disabled>Compare with example</button>
+                    <button type="submit" class="btn primary" id="save-handover" disabled>Save to Notes</button>
+                    <button type="button" class="btn ghost" id="copy-handover" disabled>Copy draft</button>
+                </div>
+                <p id="handover-status" class="labs-status" role="status"></p>
+                <div id="handover-example" class="labs-task" hidden>
+                    <p class="labs-label">Example using the original practice data</p>
+                    <p data-example="alert"><code>sync_catalog</code> still needs attention because attempt 2 timed out during the download. Check whether Support can reach the source before retrying.</p>
+                    <p data-example="report" hidden><code>sync_catalog</code> timed out on attempt 2 and <code>backup_files</code> ran out of space on attempt 1. Check the catalog source and free up backup storage before retrying those jobs.</p>
+                    <p>Compare your note for the job names, evidence from the latest attempts, and a clear next action.</p>
+                </div>
+            </form>
         </section>
 
         <section class="labs-files" aria-labelledby="labs-files-heading">

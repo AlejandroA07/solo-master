@@ -57,8 +57,7 @@ public class LearningController {
 
   @PostMapping("/notes")
   ResponseEntity<Notes.Note> saveNote(@RequestBody Notes.Edit edit) throws IOException {
-    if (edit.lesson() == null) throw new IllegalArgumentException();
-    course.lesson(edit.lesson());
+    if (edit.lesson() != null) course.lesson(edit.lesson());
     var result = notes.save(edit);
     return ResponseEntity.status(result.conflict() ? 409 : 200).body(result.note());
   }

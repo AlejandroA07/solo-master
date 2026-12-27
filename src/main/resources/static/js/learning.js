@@ -450,11 +450,17 @@ function extra() {
 
 let noteList = [],
   vocabulary;
+function noteTitle(lessonId, checkpoint) {
+  if (checkpoint) return checkpoint === 'alert' ? 'Lab · Single alert' : 'Lab · Morning report';
+  return summary.days[lessonId].title;
+}
+
 function openNote(note = null) {
-  const lessonId = note?.lesson ?? lesson.id;
+  const checkpoint = note?.checkpoint ?? null;
+  const lessonId = checkpoint ? null : (note?.lesson ?? lesson.id);
   const tag = '#next-week';
   modal.innerHTML = `<form id="noteForm"><div class="row"><h2 id="dialog-title">${note ? 'Edit note' : 'Quick note'}</h2><button class="btn plain" type="button" aria-label="Close" id="close">${icon('close')}</button></div>
-    <p>${escape(summary.days[lessonId].title)} · Obsidian</p>
+    <p>${escape(noteTitle(lessonId, checkpoint))} · Obsidian</p>
     <label>Note<textarea required maxlength="4000" rows="6" placeholder="A question, new term or idea…"></textarea></label>
     <label class="tag"><input type="checkbox" id="tag"> Suggest for next week</label>
     <div id="conflict" role="alert"></div><div class="actions"><button class="btn primary">Save note</button><button type="button" id="copyNote" class="btn soft">Copy draft</button></div></form>`;
@@ -482,6 +488,7 @@ function openNote(note = null) {
       try {
         const saved = await api('notes', {
           lesson: lessonId,
+          checkpoint,
           id: note?.id,
           original: note?.text,
           text: text + ($('#tag').checked ? '\n\n' + tag : ''),
@@ -519,7 +526,7 @@ async function notes() {
   return (
     heading('Notes', 'Markdown files shared with your Obsidian vault') +
     (noteList.length
-      ? `<div class="noteGrid">${noteList.map((n, i) => `<button class="card note" data-edit="${i}"><span class="kicker">${escape(summary.days[n.lesson].title)}</span><span>${escape(n.text)}</span><small>${date(n.modified)} · Edit note</small></button>`).join('')}</div>`
+      ? `<div class="noteGrid">${noteList.map((n, i) => `<button class="card note" data-edit="${i}"><span class="kicker">${escape(noteTitle(n.lesson, n.checkpoint))}</span><span>${escape(n.text)}</span><small>${date(n.modified)} · Edit note</small></button>`).join('')}</div>`
       : `<section class="card"><h2>${warning ? 'Vault unavailable' : 'Keep a thought'}</h2><p>${warning || 'Save a question during a lesson. Use #next-week to suggest a topic for the next course.'}</p>${quickNote()}</section>`)
   );
 }

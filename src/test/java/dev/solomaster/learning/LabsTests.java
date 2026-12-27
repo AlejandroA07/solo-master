@@ -35,6 +35,7 @@ class LabsTests {
     Path local = root.toRealPath();
     registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + local.resolve("app.db"));
     registry.add("solomaster.learning.labs-path", () -> local.resolve(LABS_FOLDER).toString());
+    registry.add("solomaster.learning.vault-path", local::toString);
   }
 
   @Test
@@ -47,7 +48,14 @@ class LabsTests {
       assertThat(ticket.statusCode()).isEqualTo(200);
       assertThat(ticket.headers().firstValue("Cache-Control")).hasValue("no-store");
       assertThat(ticket.body())
-          .contains("Single alert", "Morning report", "Get practice files", "Help me get started")
+          .contains(
+              "Single alert",
+              "Morning report",
+              "Get practice files",
+              "Help me get started",
+              "Write a handover",
+              "Compare with example",
+              "id=\"handover-example\" class=\"labs-task\" hidden")
           .doesNotContain("Check solution");
       assertThat(send(client, request(FILES).GET()).statusCode()).isEqualTo(204);
       assertThat(send(client, prepare(FILES, "")).statusCode()).isEqualTo(403);
@@ -104,6 +112,51 @@ class LabsTests {
   }
 
   @Test
+  void savesAndEditsHandoverNotesWithoutALesson() throws Exception {
+    try (var client = HttpClient.newHttpClient()) {
+      String draft =
+          """
+          {"checkpoint":"report","text":"Two jobs need attention."}
+          """;
+      assertThat(send(client, note(draft)).statusCode()).isEqualTo(403);
+      assertThat(
+              send(
+                      client,
+                      note(draft)
+                          .header("X-Solo-Master", "1")
+                          .header("Origin", "https://example.test"))
+                  .statusCode())
+          .isEqualTo(403);
+      assertThat(
+              send(client, note(draft.replace("report", "../report")).header("X-Solo-Master", "1"))
+                  .statusCode())
+          .isEqualTo(400);
+
+      var saved = send(client, note(draft).header("X-Solo-Master", "1"));
+      assertThat(saved.statusCode()).isEqualTo(200);
+      String id = JSON.readTree(saved.body()).get("id").asString();
+      assertThat(id).startsWith("lab-overnight-jobs-report-");
+      Path file = root.resolve("SoloMaster/Learning/Notes").resolve(id);
+      assertThat(Files.readString(file)).isEqualTo("Two jobs need attention.");
+      assertThat(send(client, request("/learning/api/notes").GET()).body())
+          .contains(id, "\"checkpoint\":\"report\"");
+
+      String edit =
+          """
+          {"id":"%s","checkpoint":"report","original":"Two jobs need attention.","text":"Check the catalog source."}
+          """
+              .formatted(id);
+      assertThat(
+              send(client, note(edit.replace("report\",", "alert\",")).header("X-Solo-Master", "1"))
+                  .statusCode())
+          .isEqualTo(400);
+      assertThat(send(client, note(edit).header("X-Solo-Master", "1")).statusCode()).isEqualTo(200);
+      assertThat(Files.readString(file)).isEqualTo("Check the catalog source.");
+      assertThat(send(client, note(edit).header("X-Solo-Master", "1")).statusCode()).isEqualTo(409);
+    }
+  }
+
+  @Test
   void refusesLinkedDirectoriesAndFiles() throws IOException {
     Path base = isolated.toRealPath();
     Path outside = Files.createDirectory(base.resolve("outside"));
@@ -155,6 +208,10 @@ class LabsTests {
 
   private HttpRequest.Builder setup() {
     return prepare(FILES, "").header("X-Solo-Master", "1");
+  }
+
+  private HttpRequest.Builder note(String json) {
+    return prepare("/learning/api/notes", json).header("Content-Type", "application/json");
   }
 
   private HttpResponse<String> send(HttpClient client, HttpRequest.Builder request)
