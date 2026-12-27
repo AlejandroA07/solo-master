@@ -56,7 +56,7 @@ class LabsTests {
               "Write a handover",
               "Compare with example",
               "id=\"handover-example\" class=\"labs-task\" hidden")
-          .doesNotContain("Check solution");
+          .contains("Check solution", "node scripts/check-lab.mjs alert");
       assertThat(send(client, request(FILES).GET()).statusCode()).isEqualTo(204);
       assertThat(send(client, prepare(FILES, "")).statusCode()).isEqualTo(403);
       assertThat(send(client, setup().header("Origin", "https://example.test")).statusCode())

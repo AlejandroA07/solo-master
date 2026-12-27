@@ -143,6 +143,20 @@
 .labs-handover .labs-task {
   margin-top: 12px;
 }
+.labs-check-result {
+  margin-top: 12px;
+}
+.labs-check-result ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.labs-check-result li + li {
+  margin-top: 7px;
+}
+.labs-check-result details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 #prepare-lab {
   margin-top: 12px;
 }
