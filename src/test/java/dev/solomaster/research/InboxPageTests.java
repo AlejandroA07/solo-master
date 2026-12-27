@@ -33,6 +33,8 @@ import org.springframework.web.client.RestClient;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InboxPageTests {
 
+  private static final String ARTICLE_URL = "https://example.test/article";
+  private static final String ARTICLE_TEXT = "A retry can recover a failed overnight job.";
   @TempDir static Path vaultDir;
   @TempDir static Path dbDir;
 
@@ -112,10 +114,12 @@ class InboxPageTests {
   static class FakeModel implements ModelClient {
     final AtomicBoolean down = new AtomicBoolean();
     final AtomicInteger calls = new AtomicInteger();
+    volatile ModelPrompt lastPrompt;
 
     @Override
     public ModelReply complete(ModelPrompt prompt, Predicate<String> usable) {
       calls.incrementAndGet();
+      lastPrompt = prompt;
       if (down.get()) {
         throw new ModelUnavailableException(
             List.of(
@@ -139,9 +143,12 @@ class InboxPageTests {
     playlist.setupProblem = null;
     model.down.set(false);
     model.calls.set(0);
-    for (String folder : List.of("Briefs", "Sources")) {
+    model.lastPrompt = null;
+    for (String folder : List.of("Briefs", "Sources", "Clipped")) {
       Path notes = vaultDir.resolve("SoloMaster/Research/" + folder);
-      if (Files.isDirectory(notes)) {
+      if (Files.isSymbolicLink(notes)) {
+        Files.delete(notes);
+      } else if (Files.isDirectory(notes)) {
         try (Stream<Path> files = Files.list(notes)) {
           for (Path note : files.toList()) {
             Files.delete(note);
@@ -263,9 +270,12 @@ class InboxPageTests {
   }
 
   @Test
-  void writesAtMostTenBriefsPerRun() {
-    for (int i = 0; i < InboxRun.MAX_ITEMS_PER_RUN + 2; i++) {
+  void sharesTheTenBriefLimitBetweenBothIntakeChannels() throws IOException {
+    for (int i = 0; i < InboxRun.MAX_ITEMS_PER_RUN - 1; i++) {
       video(String.format("video%06d", i), "Video " + i);
+    }
+    for (int i = 0; i < 3; i++) {
+      clip("Article " + i + ".md", article(ARTICLE_URL + i));
     }
 
     runNow(null);
@@ -275,22 +285,132 @@ class InboxPageTests {
   }
 
   @Test
-  void saysWhatToSetUpAndDoesNotRunWithoutAPlaylist() {
+  void briefsClippedArticlesWithoutAPlaylist() throws IOException {
     playlist.setupProblem = "No playlist is configured. Set YOUTUBE_PLAYLIST_ID.";
-    video("aaaaaaaaaaa", "Never read");
+    String markdown =
+        """
+        ---
+        source: "https://example.test/article"
+        title: 'Retries: a <practical> guide'
+        author:
+          - "A. Writer"
+          - "B. Writer"
+        published: 2026-12-01
+        unrelated: "Keep private metadata out of the prompt"
+        ---
+
+        A retry can recover a failed overnight job.
+        """;
+    Path original = clip("Saved article.md", markdown);
 
     Result result = runNow(null);
 
     assertThat(result.status()).isEqualTo(303);
     assertThat(playlist.reads.get()).isZero();
+    assertThat(statuses()).containsExactly(RunItems.DONE);
+    String name = briefFor(ARTICLE_URL).getFileName().toString();
+    assertThat(Files.readString(briefFor(ARTICLE_URL)))
+        .contains(
+            "type: article",
+            "transcript_source: obsidian-web-clipper",
+            "source_url: \"https://example.test/article\"",
+            "author: \"A. Writer, B. Writer\"",
+            "published: \"2026-12-01\"",
+            "status: unreviewed",
+            "|full text]]");
+    assertThat(Files.readString(vaultDir.resolve("SoloMaster/Research/Sources").resolve(name)))
+        .contains(ARTICLE_TEXT, "type: article");
+    assertThat(Files.readString(original)).isEqualTo(markdown);
+    assertThat(model.lastPrompt.user())
+        .contains("<source>\n" + ARTICLE_TEXT + "\n</source>")
+        .doesNotContain("Keep private metadata out of the prompt");
     assertThat(page())
-        .contains("data-testid=\"inbox-setup-problem\"")
         .contains("YOUTUBE_PLAYLIST_ID")
-        .contains("disabled");
+        .contains("Retries: a &lt;practical&gt; guide", "Clipped article", "Briefed")
+        .doesNotContain("data-testid=\"inbox-setup-problem\"");
   }
 
   @Test
-  void showsAPlaylistErrorWithoutWritingAnything() {
+  void deduplicatesClipsAndRecognizesAnExistingVaultBrief() throws IOException {
+    clip("Article.md", article(ARTICLE_URL));
+    clip("Article copy.md", article(ARTICLE_URL));
+    clip("Already briefed.md", article("https://example.test/older"));
+    Path briefs = Files.createDirectories(vaultDir.resolve("SoloMaster/Research/Briefs"));
+    Files.writeString(
+        briefs.resolve("2026-11-01-older.md"),
+        "---\nsource_url: \"https://example.test/older\"\n---\n");
+
+    runNow(null);
+    Files.move(clippedFolder().resolve("Article.md"), clippedFolder().resolve("Renamed.md"));
+    runNow(null);
+
+    assertThat(statuses()).containsExactly(RunItems.DONE, RunItems.DONE);
+    assertThat(model.calls.get()).isEqualTo(1);
+    assertThat(briefNames()).hasSize(2);
+    assertThat(page()).contains("href=\"/research/briefs/2026-11-01-older.md\"");
+  }
+
+  @Test
+  void retriesACorrectedClipAndKeepsTheFailedClipThroughAModelOutage() throws IOException {
+    Path note = clip("Article.md", "---\nsource: " + ARTICLE_URL + "\n---\n");
+    runNow(null);
+    assertThat(statuses()).containsExactly(RunItems.FAILED);
+    assertThat(page()).contains("This clip has no article text");
+    assertThat(model.calls.get()).isZero();
+
+    Files.writeString(note, article(ARTICLE_URL));
+    model.down.set(true);
+    runNow(null);
+    assertThat(statuses()).containsExactly(RunItems.FAILED);
+    assertThat(page()).contains("No model could write the brief");
+
+    model.down.set(false);
+    runNow(null);
+    assertThat(statuses()).containsExactly(RunItems.DONE);
+    assertThat(model.calls.get()).isEqualTo(2);
+  }
+
+  @Test
+  void skipsInvalidClipsAndDeniesLinkedFilesWithoutStoppingTheRun() throws IOException {
+    Path outside =
+        Files.writeString(dbDir.resolve("outside.md"), article("https://example.test/deny"));
+    clip("Unsafe URL.md", article("file:///private/example.md"));
+    clip("Broken properties.md", "---\nsource: [\n---\n" + ARTICLE_TEXT);
+    clip(
+        "Oversized.md",
+        article("https://example.test/oversized") + "x".repeat(BriefService.MAX_TEXT_LENGTH));
+    clip("Real article.md", article(ARTICLE_URL));
+    Files.createSymbolicLink(clippedFolder().resolve("Linked.md"), outside);
+
+    runNow(null);
+
+    assertThat(model.calls.get()).isEqualTo(1);
+    assertThat(briefNames()).hasSize(1);
+    assertThat(statuses()).containsExactly(RunItems.FAILED, RunItems.DONE);
+    assertThat(page())
+        .contains("Skipped 3", "This clip is too long")
+        .doesNotContain(outside.toString());
+  }
+
+  @Test
+  void deniesAClippedFolderSymlinkAndStillBriefsVideos() throws IOException {
+    Path outside = Files.createDirectories(dbDir.resolve("other-notes"));
+    Files.writeString(outside.resolve("Article.md"), article(ARTICLE_URL));
+    Files.deleteIfExists(clippedFolder());
+    Files.createDirectories(clippedFolder().getParent());
+    Files.createSymbolicLink(clippedFolder(), outside);
+    video("aaaaaaaaaaa", "Video");
+
+    runNow(null);
+
+    assertThat(model.calls.get()).isEqualTo(1);
+    assertThat(statuses()).containsExactly(RunItems.DONE);
+    assertThat(page()).contains("Couldn&#39;t read Clipped").doesNotContain(outside.toString());
+  }
+
+  @Test
+  void briefsClipsEvenWhenThePlaylistIsUnavailable() throws IOException {
+    clip("Article.md", article(ARTICLE_URL));
     InboxRun run =
         new InboxRun(
             new FakePlaylist() {
@@ -300,7 +420,7 @@ class InboxPageTests {
               }
             },
             new RunItems(db),
-            null,
+            briefs,
             new ResearchVault(vaultDir.toString()),
             Runnable::run,
             Clock.systemUTC());
@@ -309,18 +429,45 @@ class InboxPageTests {
 
     assertThat(run.lastProblem()).contains("HTTP 404");
     assertThat(run.isRunning()).isFalse();
-    assertThat(statuses()).isEmpty();
+    assertThat(statuses()).containsExactly(RunItems.DONE);
   }
 
   @Test
-  void rejectsACrossSiteRunNow() {
+  void rejectsACrossSiteRunNow() throws IOException {
     video("aaaaaaaaaaa", "Not from another site");
+    clip("Article.md", article(ARTICLE_URL));
 
     Result result = runNow("https://evil.example");
 
     assertThat(result.status()).isEqualTo(403);
     assertThat(playlist.reads.get()).isZero();
     assertThat(statuses()).isEmpty();
+    assertThat(model.calls.get()).isZero();
+  }
+
+  @Test
+  void rejectsCallerSuppliedSourcePaths() {
+    int status =
+        http()
+            .post()
+            .uri("/research/inbox/run?path=elsewhere.md")
+            .exchange((request, response) -> response.getStatusCode().value());
+    assertThat(status).isEqualTo(400);
+    assertThat(playlist.reads.get()).isZero();
+  }
+
+  @Autowired private BriefService briefs;
+
+  private static Path clippedFolder() {
+    return vaultDir.resolve("SoloMaster/Research/Clipped");
+  }
+
+  private static Path clip(String filename, String markdown) throws IOException {
+    return Files.writeString(Files.createDirectories(clippedFolder()).resolve(filename), markdown);
+  }
+
+  private static String article(String url) {
+    return "---\nsource: " + url + "\n---\n\n" + ARTICLE_TEXT + "\n";
   }
 
   private void video(String id, String title) {

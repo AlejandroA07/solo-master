@@ -10,6 +10,18 @@ Open **Today** for a ten-minute English lesson about databases. Start with a war
 
 The existing Research and Inbox pages remain available. Java and Spring Boot are the longer-term focus.
 
+## Research inbox
+
+Set `SOLOMASTER_VAULT_PATH` to your Obsidian vault. Save articles with Obsidian Web Clipper directly under
+`SoloMaster/Research/Clipped/` as Markdown notes. Set the template's `source` property to `{{url}}` and
+the note body to `{{content}}`. The app also uses `title`, `author` and `published` when available.
+See the [Obsidian template guide](https://obsidian.md/help/web-clipper/templates).
+
+Open **Inbox** and select **Run now**. Solo Master sends the saved text to the configured model and
+writes an unreviewed brief with a link to a source copy in the vault. The original clip stays intact.
+Clips with the same source URL share one inbox item. The optional Research playlist shares the
+limit of ten items per run. Failed items can retry on a later run.
+
 ## Using the pilot
 
 The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.

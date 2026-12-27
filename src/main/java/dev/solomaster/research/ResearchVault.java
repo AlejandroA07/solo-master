@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.text.Normalizer;
 import java.time.LocalDate;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,39 +87,33 @@ class ResearchVault {
   }
 
   /**
-   * Writes a new brief under {@code SoloMaster/Research/Briefs/} and returns its note name. The
-   * markdown is built from the final name, which gets a numeric suffix when the base name is taken.
+   * Saves the source before publishing its brief. Both notes share a name, with a suffix if either
+   * path is taken. An interrupted write may leave a source copy, which a retry preserves.
    */
-  String writeBrief(LocalDate date, String title, Function<String, String> markdownForName) {
+  String writeBrief(
+      LocalDate date,
+      String title,
+      Function<String, String> brief,
+      Function<String, String> source) {
     Path briefs = folder("Briefs");
+    Path sources = folder("Sources");
     String base = date + "-" + slug(title);
     for (int suffix = 1; ; suffix++) {
       String name = (suffix == 1 ? base : base + "-" + suffix) + ".md";
+      Path briefPath = contained(briefs, name);
+      if (Files.exists(briefPath, LinkOption.NOFOLLOW_LINKS)) {
+        continue;
+      }
       try {
         Files.writeString(
-            contained(briefs, name),
-            markdownForName.apply(name),
-            UTF_8,
-            StandardOpenOption.CREATE_NEW);
+            contained(sources, name), source.apply(name), UTF_8, StandardOpenOption.CREATE_NEW);
+        Files.writeString(briefPath, brief.apply(name), UTF_8, StandardOpenOption.CREATE_NEW);
         return name;
       } catch (FileAlreadyExistsException e) {
         // Keep the existing note; try the next suffix.
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
-    }
-  }
-
-  /**
-   * Writes the source text under {@code SoloMaster/Research/Sources/} with the brief's note name.
-   */
-  void writeSource(String name, String markdown) {
-    requireNoteName(name);
-    try {
-      Files.writeString(
-          contained(folder("Sources"), name), markdown, UTF_8, StandardOpenOption.CREATE_NEW);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
     }
   }
 
@@ -138,31 +132,46 @@ class ResearchVault {
     }
   }
 
-  /**
-   * The YouTube videos that already have a brief, by video ID, each with its brief's note name.
-   * Read from each brief's {@code source_url} front-matter, so it also counts briefs written before
-   * the database existed (the vault owns the briefs; ADR-0002 item 7).
-   */
-  Map<String, String> briefedVideos() {
-    Map<String, String> videos = new HashMap<>();
-    Path briefs = research.resolve("Briefs");
-    if (!isConfigured() || !Files.isDirectory(briefs, LinkOption.NOFOLLOW_LINKS)) {
-      return videos;
-    }
-    try (Stream<Path> notes = Files.list(briefs)) {
-      for (Path note : notes.sorted().toList()) {
-        String name = note.getFileName().toString();
-        if (NOTE_NAME.matcher(name).matches()
-            && Files.isRegularFile(note, LinkOption.NOFOLLOW_LINKS)) {
-          sourceUrl(note)
-              .flatMap(YouTubeLinks::videoId)
-              .ifPresent(id -> videos.putIfAbsent(id, name));
+  /** Source URLs already briefed, including notes written before the inbox database existed. */
+  Map<String, String> briefedSources() {
+    Map<String, String> sources = new LinkedHashMap<>();
+    try {
+      Path briefs = readFolder("Briefs");
+      if (briefs == null) {
+        return sources;
+      }
+      try (Stream<Path> notes = Files.list(briefs)) {
+        for (Path note : notes.sorted().toList()) {
+          String name = note.getFileName().toString();
+          if (NOTE_NAME.matcher(name).matches()
+              && Files.isRegularFile(note, LinkOption.NOFOLLOW_LINKS)) {
+            sourceUrl(note).ifPresent(url -> sources.putIfAbsent(url, name));
+          }
         }
       }
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    return videos;
+    return sources;
+  }
+
+  /** Finds an existing research folder without following links below the configured vault. */
+  Path readFolder(String name) throws IOException {
+    if (!isConfigured()) {
+      return null;
+    }
+    Path directory = contained(research, name);
+    Path current = vault;
+    for (Path part : vault.relativize(directory)) {
+      current = current.resolve(part);
+      if (Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) {
+        return null;
+      }
+      if (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+        throw new IOException("Research folder is not a regular directory");
+      }
+    }
+    return directory;
   }
 
   /** The {@code source_url} value from a note's front-matter, if it has one. */

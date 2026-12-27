@@ -12,10 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.Optional;
 
-/**
- * Turns a YouTube link or pasted text into a brief in the vault (research slice 1, ADR-0004). The
- * brief enters the vault at once with {@code status: unreviewed}; triage comes later.
- */
+/** Turns a YouTube link, pasted text or clipped article into an unreviewed brief in the vault. */
 class BriefService {
 
   static final int MAX_LINK_LENGTH = 2_048;
@@ -44,6 +41,15 @@ class BriefService {
 
   /** What the user submitted; blank fields mean "not given". */
   record Request(String link, String title, String text) {}
+
+  private record Source(
+      String url,
+      String title,
+      String author,
+      String published,
+      String text,
+      String type,
+      String transcriptSource) {}
 
   /** Creates the brief and returns its note name. */
   String create(Request request) {
@@ -85,33 +91,62 @@ class BriefService {
             .map(LocalDate::toString)
             .orElse("");
 
+    return write(
+        new Source(
+            link,
+            title,
+            author,
+            published,
+            source,
+            videoId.isPresent() ? "youtube" : "text",
+            transcriptSource),
+        started);
+  }
+
+  String createArticle(ClippedArticles.Article article) {
+    ClippedArticles.Clip clip = article.clip();
+    return write(
+        new Source(
+            clip.url(),
+            clip.title(),
+            clip.author(),
+            clip.published(),
+            article.text(),
+            "article",
+            "obsidian-web-clipper"),
+        clock.instant());
+  }
+
+  private String write(Source source, Instant started) {
     ModelClient.ModelReply reply =
         model.complete(
-            BriefPrompt.build(vault.setupContext(), title, link, source), BriefPrompt::isComplete);
+            BriefPrompt.build(vault.setupContext(), source.title(), source.url(), source.text()),
+            BriefPrompt::isComplete);
 
     Instant finished = clock.instant();
     // From pressing the button to a written brief: transcript, video details and the model.
     long generationSeconds = Duration.between(started, finished).toSeconds();
     Instant now = finished.truncatedTo(ChronoUnit.SECONDS);
-    String type = videoId.isPresent() ? "youtube" : "text";
-    String frontMatter =
+    String provenance =
         "---\n"
             + "source_url: "
-            + quoted(link == null ? "" : link)
+            + quoted(source.url() == null ? "" : source.url())
             + "\ntype: "
-            + type
+            + source.type()
             + "\ntitle: "
-            + quoted(title)
+            + quoted(source.title())
             + "\nauthor: "
-            + quoted(author)
+            + quoted(source.author())
             + "\npublished: "
-            + quoted(published)
+            + quoted(source.published())
             + "\nfetched_at: "
             + quoted(now.toString())
             + "\ntranscript_source: "
-            + transcriptSource
+            + source.transcriptSource()
             + "\ncontent_hash: "
-            + quoted("sha256:" + sha256(source))
+            + quoted("sha256:" + sha256(source.text()));
+    String frontMatter =
+        provenance
             + "\nprovider: "
             + quoted(reply.provider())
             + "\nmodel: "
@@ -121,38 +156,19 @@ class BriefService {
             + "\ngeneration_seconds: "
             + generationSeconds
             + "\nstatus: unreviewed\ntriage: []\n---\n\n";
-    String heading = frontMatter + "# " + title + "\n\n";
+    String heading = frontMatter + "# " + source.title() + "\n\n";
     String body = BriefPrompt.clean(reply.text()) + "\n";
-    String name =
-        vault.writeBrief(
-            LocalDate.ofInstant(now, clock.getZone()),
-            title,
-            noteName -> heading + sourceLink(noteName, videoId.isPresent()) + body);
-
-    String sourceNote =
-        "---\nsource_url: "
-            + quoted(link == null ? "" : link)
-            + "\ntype: "
-            + type
-            + "\ntitle: "
-            + quoted(title)
-            + "\nauthor: "
-            + quoted(author)
-            + "\npublished: "
-            + quoted(published)
-            + "\nfetched_at: "
-            + quoted(now.toString())
-            + "\ntranscript_source: "
-            + transcriptSource
-            + "\ncontent_hash: "
-            + quoted("sha256:" + sha256(source))
-            + "\nbrief: "
-            + quoted(ResearchVault.FOLDER + "/Briefs/" + name)
-            + "\n---\n\n"
-            + source
-            + "\n";
-    vault.writeSource(name, sourceNote);
-    return name;
+    return vault.writeBrief(
+        LocalDate.ofInstant(now, clock.getZone()),
+        source.title(),
+        name -> heading + sourceLink(name, source.type().equals("youtube")) + body,
+        name ->
+            provenance
+                + "\nbrief: "
+                + quoted(ResearchVault.FOLDER + "/Briefs/" + name)
+                + "\n---\n\n"
+                + source.text()
+                + "\n");
   }
 
   /** An Obsidian link to the source note, which shares the brief's note name. */
