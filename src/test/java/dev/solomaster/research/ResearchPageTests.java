@@ -242,6 +242,7 @@ class ResearchPageTests {
     assertThat(result.status()).isEqualTo(503);
     assertThat(result.body())
         .contains("No model could write the brief")
+        .contains("Saved for retry.")
         .contains("model-a: out of free quota or rate limited (HTTP 429)");
   }
 
@@ -260,6 +261,91 @@ class ResearchPageTests {
     assertThat(status("/research/briefs/2020-01-01-missing.md")).isEqualTo(404);
     assertThat(status("/research/briefs/..%2F..%2Fsecret.md")).isBetween(400, 404);
     assertThat(status("/research/briefs/notes.md")).isEqualTo(404);
+  }
+
+  @Test
+  void reviewsAnExistingBriefAndFiltersByTheVaultDecision() throws IOException {
+    String name = "2026-09-10-legacy-review.md";
+    Path file = writeReviewBrief(name, "A \"quoted\" title", "status: unreviewed\ntriage: []");
+    String original = Files.readString(file);
+    assertThat(reviewPage("unreviewed")).contains(name, "A &quot;quoted&quot; title");
+    assertThat(reviewPage("keep")).doesNotContain(name);
+
+    assertThat(review(name, "keep", BriefService.sha256(original), null)).isEqualTo(303);
+    String reviewed = Files.readString(file);
+    assertThat(reviewed)
+        .isEqualTo(
+            original.replace("status: unreviewed\ntriage: []", "status: reviewed\ntriage: [keep]"));
+    assertThat(reviewPage("keep")).contains(name, "Keep for reference");
+    assertThat(reviewPage("unreviewed")).doesNotContain(name);
+
+    assertThat(review(name, "unreviewed", BriefService.sha256(reviewed), null)).isEqualTo(303);
+    assertThat(Files.readString(file)).isEqualTo(original);
+  }
+
+  @Test
+  void rejectsForeignInvalidAndStaleReviews() throws IOException {
+    String name = "2026-09-10-protected-review.md";
+    Path file = writeReviewBrief(name, "Protected brief", "status: unreviewed\ntriage: []");
+    String original = Files.readString(file);
+    String version = BriefService.sha256(original);
+    assertThat(review(name, "archive", version, "https://foreign.example")).isEqualTo(403);
+    assertThat(review(name, "invented", version, null)).isEqualTo(400);
+    assertThat(review(name, "archive", "invalid-version", null)).isEqualTo(400);
+    assertThat(status("/research/briefs?decision=invented")).isEqualTo(400);
+    assertThat(Files.readString(file)).isEqualTo(original);
+
+    Files.writeString(file, original + "\nObsidian edit\n");
+    assertThat(review(name, "archive", version, null)).isEqualTo(409);
+    assertThat(Files.readString(file)).endsWith("\nObsidian edit\n");
+  }
+
+  @Test
+  void preservesCustomTriageMetadataAndRejectsLinkedNotes() throws IOException {
+    String name = "2026-09-10-custom-review.md";
+    Path file = writeReviewBrief(name, "Custom brief", "status: reviewed\ntriage: [tool, aware]");
+    String original = Files.readString(file);
+    assertThat(review(name, "try", BriefService.sha256(original), null)).isEqualTo(409);
+    assertThat(Files.readString(file)).isEqualTo(original);
+    assertThat(reviewPage("all")).contains("Custom properties");
+
+    String linked = "2026-09-10-linked-review.md";
+    Files.createSymbolicLink(file.resolveSibling(linked), file);
+    assertThat(review(linked, "archive", BriefService.sha256(original), null)).isEqualTo(404);
+    assertThat(reviewPage("all")).doesNotContain(linked);
+  }
+
+  private static Path writeReviewBrief(String name, String title, String review)
+      throws IOException {
+    Path folder = Files.createDirectories(vaultDir.resolve("SoloMaster/Research/Briefs"));
+    String safeTitle = title.replace("\"", "\\\"");
+    return Files.writeString(
+        folder.resolve(name),
+        "---\ntitle: \""
+            + safeTitle
+            + "\"\n"
+            + review
+            + "\nother: kept\n---\n\n## In short\n\nOriginal text.\n\nstatus: unrelated body text\n");
+  }
+
+  private String reviewPage(String filter) {
+    return http().get().uri("/research/briefs?decision=" + filter).retrieve().body(String.class);
+  }
+
+  private int review(String name, String decision, String version, String origin) {
+    var form = new LinkedMultiValueMap<String, String>();
+    form.add("decision", decision);
+    form.add("version", version);
+    return http()
+        .post()
+        .uri("/research/briefs/{name}/review", name)
+        .headers(
+            headers -> {
+              if (origin != null) headers.add("Origin", origin);
+            })
+        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+        .body(form)
+        .exchange((request, response) -> response.getStatusCode().value());
   }
 
   private record Result(int status, String location, String body) {}

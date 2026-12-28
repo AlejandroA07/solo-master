@@ -47,13 +47,14 @@ class RunItems {
 
   // Instant.toString() varies the number of fractional digits. Ignore the UTC suffix when
   // sorting so that an earlier instant sorts first when it is a prefix of a later one.
-  /** Queued and failed items, oldest first. */
-  List<RunItem> pending(int limit) {
+  /** Queued and failed items, with the longest waiting since the last change first. */
+  List<RunItem> pending(int limit, String needsText) {
     return db.sql(
             "SELECT "
                 + COLUMNS
-                + " FROM run_item WHERE status IN (?, ?) ORDER BY rtrim(created_at, 'Z'), id LIMIT ?")
-        .params(QUEUED, FAILED, limit)
+                + " FROM run_item WHERE status IN (?, ?) AND channel <> ?"
+                + " ORDER BY rtrim(updated_at, 'Z'), id LIMIT ?")
+        .params(QUEUED, FAILED, needsText, limit)
         .query(RunItems::map)
         .list();
   }
@@ -85,12 +86,39 @@ class RunItems {
         .update();
   }
 
+  void addFailed(String channel, String key, String title, String error, Instant now) {
+    db.sql(
+            """
+            INSERT INTO run_item
+              (channel, item_key, title, status, last_error, attempts, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+            ON CONFLICT (channel, item_key) DO UPDATE SET
+              status = excluded.status, last_error = excluded.last_error,
+              attempts = run_item.attempts + 1, updated_at = excluded.updated_at
+            WHERE run_item.brief_name IS NULL
+            """)
+        .params(channel, key, title, FAILED, error, now.toString(), now.toString())
+        .update();
+  }
+
+  void markExistingDone(String channel, String key, String name, Instant now) {
+    db.sql(
+            """
+            UPDATE run_item SET status = ?, brief_name = ?, last_error = NULL, updated_at = ?
+            WHERE channel = ? AND item_key = ? AND brief_name IS NULL
+            """)
+        .params(DONE, name, now.toString(), channel, key)
+        .update();
+  }
+
   private void insert(
       String channel, String itemKey, String title, String status, String briefName, Instant now) {
     db.sql(
             "INSERT INTO run_item (channel, item_key, title, status, brief_name, created_at,"
                 + " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (channel, item_key) DO"
-                + " NOTHING")
+                + " UPDATE SET status = excluded.status, brief_name = excluded.brief_name,"
+                + " last_error = NULL, updated_at = excluded.updated_at"
+                + " WHERE excluded.brief_name IS NOT NULL AND run_item.brief_name IS NULL")
         .params(channel, itemKey, title, status, briefName, now.toString(), now.toString())
         .update();
   }

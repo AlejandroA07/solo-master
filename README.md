@@ -10,6 +10,30 @@ Open **Today** for a ten-minute English lesson about databases. Start with a war
 
 The existing Research and Inbox pages remain available. Java and Spring Boot are the longer-term focus.
 
+## Research inbox
+
+Set `SOLOMASTER_VAULT_PATH` to your Obsidian vault. Save articles with Obsidian Web Clipper directly under
+`SoloMaster/Research/Clipped/` as Markdown notes. Set the template's `source` property to `{{url}}` and
+the note body to `{{content}}`. The app also uses `title`, `author` and `published` when available.
+See the [Obsidian template guide](https://obsidian.md/help/web-clipper/templates).
+
+Open **Inbox** and select **Run now**. Solo Master sends the saved text to the configured model and
+writes an unreviewed brief with a link to a source copy in the vault. The original clip stays intact.
+Clips with the same source URL share one inbox item. The optional Research playlist shares the
+limit of ten items per run. Failed items can retry on a later run.
+
+You can also put one URL per line in `SoloMaster/Research/research-inbox.md`. Plain URLs,
+Markdown bullets and labelled Markdown links work. **Run now** reads the file and keeps it intact.
+YouTube links can use captions. Other links wait for a clip or pasted text.
+
+If **New research** cannot write a brief, it shows whether it saved the submission for retry.
+Select **Run now** to retry from the inbox. The private recovery copy stays in the vault until
+a brief has been saved.
+
+Open **Briefs** to review past research. On a brief, choose **Try**, **Keep for reference**,
+or **Archive**, then save. Filter the list by decision to return to work you set aside. Decisions
+live in the Obsidian brief, and **Unreviewed** puts a brief back in the review queue.
+
 ## Using the pilot
 
 The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.
@@ -21,6 +45,10 @@ The first database week starts Monday 21 December 2026 in Stockholm. A warm-up a
 ## Developer Labs
 
 Open **Labs** and choose **Single alert** or **Morning report**. Select **Get practice files**, open `jobs.db` in DBeaver or Terminal, and inspect `job_runs`. Save your query in the file shown for that assignment. **Help me get started** has connection steps and copyable Terminal commands. This pilot uses manual checks in your own tools.
+
+After investigating, use **Write a handover** to summarise the latest attempts for Support.
+Write your own update before opening the example. **Save to Notes** stores your handover in
+Solo Master and the configured Obsidian vault.
 
 The default lab folder is `.scratch/labs/overnight-jobs/`. Set `SOLOMASTER_LABS_PATH` to choose another parent folder. Repeating setup fills in missing files and preserves files you already have. Back up your saved SQL separately from the Solo Master application database.
 

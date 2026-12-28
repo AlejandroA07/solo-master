@@ -15,25 +15,26 @@ class NotesTests {
   void oneFileAndConcurrentChanges() throws Exception {
     var notes = new Notes(vault.toString());
     assertThat(notes.list()).isEmpty();
-    var created = notes.save(new Notes.Edit(null, 1, null, "First"));
+    var created = notes.save(new Notes.Edit(null, 1, null, "First", null));
     var id = created.note().id();
     Path file = vault.resolve("SoloMaster/Learning/Notes").resolve(id);
     assertThat(Files.readString(file)).isEqualTo("First");
     Files.writeString(file, "External");
-    assertThat(notes.save(new Notes.Edit(id, 1, "First", "Draft")).conflict()).isTrue();
+    assertThat(notes.save(new Notes.Edit(id, 1, "First", "Draft", null)).conflict()).isTrue();
     assertThat(Files.readString(file)).isEqualTo("External");
-    assertThat(notes.save(new Notes.Edit(id, 1, "External", "Combined")).conflict()).isFalse();
+    assertThat(notes.save(new Notes.Edit(id, 1, "External", "Combined", null)).conflict())
+        .isFalse();
     assertThat(notes.list()).extracting(Notes.Note::text).containsExactly("Combined");
   }
 
   @Test
   void noEscapeByNameOrSymlink() throws IOException {
     var notes = new Notes(vault.toString());
-    assertThatThrownBy(() -> notes.save(new Notes.Edit("../x", 1, null, "bad")))
+    assertThatThrownBy(() -> notes.save(new Notes.Edit("../x", 1, null, "bad", null)))
         .isInstanceOf(IllegalArgumentException.class);
     Path other = Files.createDirectory(vault.resolve("other"));
     Files.createSymbolicLink(vault.resolve("SoloMaster"), other);
-    assertThatThrownBy(() -> notes.save(new Notes.Edit(null, 1, null, "bad")))
+    assertThatThrownBy(() -> notes.save(new Notes.Edit(null, 1, null, "bad", null)))
         .isInstanceOf(IOException.class);
     assertThat(other).isEmptyDirectory();
     assertThatThrownBy(() -> new Notes("").list()).isInstanceOf(IOException.class);

@@ -13,6 +13,10 @@
             <li th:each="failure : ${modelFailures}" th:text="${failure}">model: reason</li>
         </ul>
     </div>
+    <div class="alert alert-info" role="status" th:if="${savedForRetry}" data-testid="research-saved-for-retry">
+        Saved for retry. Open <a th:href="@{/research/inbox}">Inbox</a> and select <strong>Run now</strong> when you’re ready.
+    </div>
+    <div class="alert alert-warning" role="alert" th:if="${retryStorageProblem}" th:text="${retryStorageProblem}"></div>
 
     <form method="post" th:action="@{/research}" data-research-form>
         <div class="mb-3">

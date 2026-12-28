@@ -9,10 +9,13 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.text.Normalizer;
 import java.time.LocalDate;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,19 +26,20 @@ import java.util.stream.Stream;
 
 /**
  * The Obsidian vault as seen by the research module (ADR-0004): it writes only under {@code
- * SoloMaster/Research/}, never overwrites a note, and checks every resolved path stays inside its
- * folder.
+ * SoloMaster/Research/}. Generated notes use new filenames. Review writes check the current brief
+ * version before replacing its review metadata.
  */
 class ResearchVault {
 
   /** The research folder, relative to the vault root. */
   static final String FOLDER = "SoloMaster/Research";
 
-  static final Pattern NOTE_NAME =
+  private static final Pattern NOTE_NAME =
       Pattern.compile("\\d{4}-\\d{2}-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\\.md");
 
   private static final int MAX_SLUG_LENGTH = 60;
-  private static final int FRONT_MATTER_LINES = 40;
+  static final int FRONT_MATTER_BYTES = 16_384;
+  private static final int MAX_BRIEF_BYTES = 256_000;
   private static final String SETUP_TEMPLATE =
       """
       # My setup
@@ -87,20 +91,27 @@ class ResearchVault {
   }
 
   /**
-   * Writes a new brief under {@code SoloMaster/Research/Briefs/} and returns its note name. The
-   * markdown is built from the final name, which gets a numeric suffix when the base name is taken.
+   * Saves the source before publishing its brief. Both notes share a name, with a suffix if either
+   * path is taken. An interrupted write may leave a source copy, which a retry preserves.
    */
-  String writeBrief(LocalDate date, String title, Function<String, String> markdownForName) {
+  String writeBrief(
+      LocalDate date,
+      String title,
+      Function<String, String> brief,
+      Function<String, String> source) {
     Path briefs = folder("Briefs");
+    Path sources = folder("Sources");
     String base = date + "-" + slug(title);
     for (int suffix = 1; ; suffix++) {
       String name = (suffix == 1 ? base : base + "-" + suffix) + ".md";
+      Path briefPath = contained(briefs, name);
+      if (Files.exists(briefPath, LinkOption.NOFOLLOW_LINKS)) {
+        continue;
+      }
       try {
         Files.writeString(
-            contained(briefs, name),
-            markdownForName.apply(name),
-            UTF_8,
-            StandardOpenOption.CREATE_NEW);
+            contained(sources, name), source.apply(name), UTF_8, StandardOpenOption.CREATE_NEW);
+        Files.writeString(briefPath, brief.apply(name), UTF_8, StandardOpenOption.CREATE_NEW);
         return name;
       } catch (FileAlreadyExistsException e) {
         // Keep the existing note; try the next suffix.
@@ -110,85 +121,184 @@ class ResearchVault {
     }
   }
 
-  /**
-   * Writes the source text under {@code SoloMaster/Research/Sources/} with the brief's note name.
-   */
-  void writeSource(String name, String markdown) {
-    requireNoteName(name);
-    try {
-      Files.writeString(
-          contained(folder("Sources"), name), markdown, UTF_8, StandardOpenOption.CREATE_NEW);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
   Optional<String> readBrief(String name) {
-    if (!isConfigured() || name == null || !NOTE_NAME.matcher(name).matches()) {
-      return Optional.empty();
-    }
-    Path brief = contained(research.resolve("Briefs"), name);
-    if (!Files.isRegularFile(brief, LinkOption.NOFOLLOW_LINKS)) {
-      return Optional.empty();
-    }
     try {
-      return Optional.of(Files.readString(brief, UTF_8));
+      Path path = briefPath(name);
+      return path == null ? Optional.empty() : Optional.of(readBrief(path));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
-  /**
-   * The YouTube videos that already have a brief, by video ID, each with its brief's note name.
-   * Read from each brief's {@code source_url} front-matter, so it also counts briefs written before
-   * the database existed (the vault owns the briefs; ADR-0002 item 7).
-   */
-  Map<String, String> briefedVideos() {
-    Map<String, String> videos = new HashMap<>();
-    Path briefs = research.resolve("Briefs");
-    if (!isConfigured() || !Files.isDirectory(briefs, LinkOption.NOFOLLOW_LINKS)) {
-      return videos;
-    }
-    try (Stream<Path> notes = Files.list(briefs)) {
-      for (Path note : notes.sorted().toList()) {
-        String name = note.getFileName().toString();
-        if (NOTE_NAME.matcher(name).matches()
-            && Files.isRegularFile(note, LinkOption.NOFOLLOW_LINKS)) {
-          sourceUrl(note)
-              .flatMap(YouTubeLinks::videoId)
-              .ifPresent(id -> videos.putIfAbsent(id, name));
-        }
+  List<BriefReview.Summary> reviews(BriefReview.Decision decision, String before, int limit) {
+    List<BriefReview.Summary> cards = new ArrayList<>();
+    try {
+      Path directory = readFolder("Briefs");
+      if (directory == null) {
+        return cards;
       }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-    return videos;
-  }
-
-  /** The {@code source_url} value from a note's front-matter, if it has one. */
-  private static Optional<String> sourceUrl(Path note) throws IOException {
-    try (Stream<String> lines = Files.lines(note, UTF_8)) {
-      List<String> head = lines.limit(FRONT_MATTER_LINES).toList();
-      if (head.isEmpty() || !head.get(0).equals("---")) {
-        return Optional.empty();
-      }
-      for (String line : head.subList(1, head.size())) {
-        if (line.equals("---")) {
-          break;
-        }
-        if (line.startsWith("source_url:")) {
-          String value = line.substring("source_url:".length()).strip();
-          if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-            value = value.substring(1, value.length() - 1);
+      try (Stream<Path> files = Files.list(directory)) {
+        List<String> names =
+            files
+                .map(file -> file.getFileName().toString())
+                .filter(ResearchVault::isBriefName)
+                .filter(name -> before == null || name.compareTo(before) < 0)
+                .sorted(Comparator.reverseOrder())
+                .toList();
+        for (String name : names) {
+          Path file = contained(directory, name);
+          if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            continue;
           }
-          return value.isEmpty() ? Optional.empty() : Optional.of(value);
+          try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            String header = new String(input.readNBytes(FRONT_MATTER_BYTES + 1), UTF_8);
+            var card = new BriefReview(header).summary(name);
+            if (decision == null || decision == card.decision()) {
+              cards.add(card);
+              if (cards.size() == limit) {
+                break;
+              }
+            }
+          } catch (java.nio.file.NoSuchFileException e) {
+            // Obsidian can move or delete a brief while this page is loading.
+          }
         }
       }
-      return Optional.empty();
-    } catch (UncheckedIOException e) {
-      // Not valid UTF-8: not a brief this app wrote, so it has no source to match.
-      return Optional.empty();
+      return cards;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
+  }
+
+  enum ReviewResult {
+    SAVED,
+    MISSING,
+    CHANGED
+  }
+
+  synchronized ReviewResult review(String name, String version, BriefReview.Decision decision) {
+    try {
+      Path path = briefPath(name);
+      if (path == null) {
+        return ReviewResult.MISSING;
+      }
+      String original = readBrief(path);
+      if (!version.equals(BriefService.sha256(original))) {
+        return ReviewResult.CHANGED;
+      }
+      String updated = new BriefReview(original).update(original, decision);
+      if (original.equals(updated)) {
+        return ReviewResult.SAVED;
+      }
+      Path staging = Files.createTempFile(path.getParent(), ".review-", ".tmp");
+      try {
+        Files.writeString(staging, updated, UTF_8);
+        if (briefPath(name) == null || !original.equals(readBrief(path))) {
+          return ReviewResult.CHANGED;
+        }
+        Files.move(
+            staging, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        return ReviewResult.SAVED;
+      } finally {
+        Files.deleteIfExists(staging);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private Path briefPath(String name) throws IOException {
+    if (!isBriefName(name)) {
+      return null;
+    }
+    Path directory = readFolder("Briefs");
+    if (directory == null) {
+      return null;
+    }
+    Path path = contained(directory, name);
+    return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) ? path : null;
+  }
+
+  private static String readBrief(Path path) throws IOException {
+    try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+      byte[] bytes = input.readNBytes(MAX_BRIEF_BYTES + 1);
+      if (bytes.length > MAX_BRIEF_BYTES) {
+        throw new IOException("Brief is too large");
+      }
+      return UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+    }
+  }
+
+  record BriefIndex(Map<String, String> sources, Map<String, String> submissions) {}
+
+  /** Existing briefs restore the queue's completion state even after a database rebuild. */
+  BriefIndex briefIndex() {
+    Map<String, String> sources = new LinkedHashMap<>();
+    Map<String, String> submissions = new LinkedHashMap<>();
+    try {
+      Path briefs = readFolder("Briefs");
+      if (briefs == null) {
+        return new BriefIndex(sources, submissions);
+      }
+      try (Stream<Path> notes = Files.list(briefs)) {
+        for (Path note : notes.sorted().toList()) {
+          String name = note.getFileName().toString();
+          if (isBriefName(name) && Files.isRegularFile(note, LinkOption.NOFOLLOW_LINKS)) {
+            List<String> header = briefHeader(note);
+            property(header, "source_url:").ifPresent(url -> sources.putIfAbsent(url, name));
+            property(header, "submission_id:").ifPresent(id -> submissions.putIfAbsent(id, name));
+          }
+        }
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return new BriefIndex(sources, submissions);
+  }
+
+  /** Finds an existing research folder without following links below the configured vault. */
+  Path readFolder(String name) throws IOException {
+    if (!isConfigured()) {
+      return null;
+    }
+    Path directory = name.isEmpty() ? research : contained(research, name);
+    Path current = vault;
+    for (Path part : vault.relativize(directory)) {
+      current = current.resolve(part);
+      if (Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) {
+        return null;
+      }
+      if (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+        throw new IOException("Research folder is not a regular directory");
+      }
+    }
+    return directory;
+  }
+
+  private static List<String> briefHeader(Path note) throws IOException {
+    try (var input = Files.newInputStream(note, LinkOption.NOFOLLOW_LINKS)) {
+      List<String> lines = new String(input.readNBytes(FRONT_MATTER_BYTES), UTF_8).lines().toList();
+      if (!lines.isEmpty() && lines.get(0).equals("---")) {
+        int end = lines.subList(1, lines.size()).indexOf("---");
+        if (end >= 0) {
+          return lines.subList(1, end + 1);
+        }
+      }
+      return List.of();
+    }
+  }
+
+  private static Optional<String> property(List<String> header, String key) {
+    for (String line : header) {
+      if (line.startsWith(key)) {
+        String value = line.substring(key.length()).strip();
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+          value = value.substring(1, value.length() - 1);
+        }
+        return value.isEmpty() ? Optional.empty() : Optional.of(value);
+      }
+    }
+    return Optional.empty();
   }
 
   /** An {@code obsidian://} link that opens the brief in the Obsidian app. */
@@ -224,7 +334,7 @@ class ResearchVault {
     return value.substring(start, end);
   }
 
-  private Path folder(String name) {
+  Path folder(String name) {
     if (!isConfigured()) {
       throw new IllegalStateException("Vault path is not configured");
     }
@@ -249,9 +359,13 @@ class ResearchVault {
   }
 
   private static void requireNoteName(String name) {
-    if (name == null || !NOTE_NAME.matcher(name).matches()) {
+    if (!isBriefName(name)) {
       throw new IllegalArgumentException("Not a research note name");
     }
+  }
+
+  static boolean isBriefName(String name) {
+    return name != null && name.length() <= 128 && NOTE_NAME.matcher(name).matches();
   }
 
   private static void requireRegularFile(Path path) throws IOException {

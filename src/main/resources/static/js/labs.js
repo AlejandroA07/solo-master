@@ -6,6 +6,14 @@ const command = document.querySelector('#lab-command');
 const copyCommand = document.querySelector('#copy-lab-command');
 const sqliteCommands = document.querySelector('#lab-sqlite');
 const checkpoints = document.querySelectorAll('input[name="checkpoint"]');
+const handover = document.querySelector('#lab-handover');
+const handoverText = document.querySelector('#handover-text');
+const handoverStatus = document.querySelector('#handover-status');
+const compareButton = document.querySelector('#show-handover');
+const saveButton = document.querySelector('#save-handover');
+const copyHandover = document.querySelector('#copy-handover');
+const example = document.querySelector('#handover-example');
+const handovers = { alert: { text: '' }, report: { text: '' } };
 let files;
 let checkpoint;
 
@@ -38,6 +46,19 @@ function renderPaths() {
   }
 }
 
+function renderHandover() {
+  const draft = handovers[checkpoint];
+  const text = draft.text.trim();
+  const opened = Boolean(text && draft.comparing);
+  compareButton.disabled = !text;
+  compareButton.textContent = opened ? 'Hide example' : 'Compare with example';
+  compareButton.setAttribute('aria-expanded', String(opened));
+  saveButton.disabled = !text || draft.saving || text === draft.saved;
+  copyHandover.disabled = !text;
+  example.hidden = !opened;
+  handoverStatus.textContent = draft.status ?? '';
+}
+
 function selectCheckpoint() {
   checkpoint = location.hash === '#report' ? 'report' : 'alert';
   for (const choice of checkpoints) {
@@ -49,6 +70,11 @@ function selectCheckpoint() {
   for (const name of document.querySelectorAll('[data-solution-name]')) {
     name.textContent = checkpoint + '.sql';
   }
+  for (const sample of example.querySelectorAll('[data-example]')) {
+    sample.hidden = sample.dataset.example !== checkpoint;
+  }
+  handoverText.value = handovers[checkpoint].text;
+  renderHandover();
   sqliteCommands.textContent = `.headers on\n.mode column\n.read explore.sql\n.read ${checkpoint}.sql`;
   renderPaths();
 }
@@ -81,6 +107,63 @@ for (const choice of checkpoints) {
 }
 window.addEventListener('hashchange', selectCheckpoint);
 prepareButton.addEventListener('click', () => loadFiles(true));
+
+handoverText.addEventListener('input', () => {
+  const draft = handovers[checkpoint];
+  draft.text = handoverText.value;
+  draft.status = '';
+  renderHandover();
+});
+
+compareButton.addEventListener('click', () => {
+  const draft = handovers[checkpoint];
+  draft.comparing = !draft.comparing;
+  renderHandover();
+});
+
+copyHandover.addEventListener('click', async () => {
+  const draft = handovers[checkpoint];
+  try {
+    await navigator.clipboard.writeText(draft.text);
+    draft.status = 'Draft copied.';
+  } catch {
+    if (handovers[checkpoint] === draft) handoverText.select();
+    draft.status = 'Copy the selected text manually.';
+  }
+  renderHandover();
+});
+
+handover.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const draft = handovers[checkpoint];
+  const text = draft.text.trim();
+  if (!text || draft.saving || text === draft.saved) return;
+  const body = { checkpoint, text, id: draft.id, original: draft.saved };
+  draft.saving = true;
+  draft.status = 'Saving handover…';
+  renderHandover();
+  try {
+    const response = await fetch('/learning/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Solo-Master': '1' },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 409) {
+      draft.id = undefined;
+      draft.status = 'Edited in Obsidian. Save again to keep both versions.';
+    } else {
+      if (!response.ok) throw new Error('Vault unavailable');
+      draft.id = (await response.json()).id;
+      draft.saved = text;
+      draft.status = 'Saved to Notes and Obsidian.';
+    }
+  } catch {
+    draft.status = 'Could not save. Check the vault and retry, or copy your draft.';
+  } finally {
+    draft.saving = false;
+    renderHandover();
+  }
+});
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {

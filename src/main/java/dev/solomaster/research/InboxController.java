@@ -1,11 +1,13 @@
 package dev.solomaster.research;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.view.RedirectView;
 
@@ -32,6 +34,7 @@ class InboxController {
   ModelAndView inbox() {
     ModelMap model = new ModelMap();
     model.put("setupProblem", run.setupProblem());
+    model.put("playlistProblem", run.playlistProblem());
     model.put("running", run.isRunning());
     model.put("lastProblem", run.lastProblem());
     model.put("items", items.recent(SHOWN_ITEMS));
@@ -41,7 +44,12 @@ class InboxController {
 
   /** Starts a run (or does nothing if one is going or setup is missing) and shows the inbox. */
   @PostMapping("/run")
-  RedirectView runNow() {
+  RedirectView runNow(HttpServletRequest request) {
+    if (request.getQueryString() != null
+        || request.getContentLengthLong() > 0
+        || request.getHeader("Transfer-Encoding") != null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
     run.start();
     RedirectView redirect = new RedirectView("/research/inbox", true);
     redirect.setStatusCode(HttpStatus.SEE_OTHER);

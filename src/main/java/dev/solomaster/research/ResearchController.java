@@ -1,10 +1,15 @@
 package dev.solomaster.research;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,20 +17,24 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.view.RedirectView;
 
-/** Research slice 1 pages: new research and the brief view. Anonymous, loopback only. */
+/** Research creation and review for the single local learner on loopback. */
 @Controller
 @RequestMapping("/research")
 class ResearchController {
 
   private static final Logger log = LoggerFactory.getLogger(ResearchController.class);
+  private static final int REVIEW_PAGE_SIZE = 50;
 
   private final BriefService briefs;
   private final ResearchVault vault;
+  private final InboxRun inbox;
 
-  ResearchController(BriefService briefs, ResearchVault vault) {
+  ResearchController(BriefService briefs, ResearchVault vault, InboxRun inbox) {
     this.briefs = briefs;
     this.vault = vault;
+    this.inbox = inbox;
   }
 
   @GetMapping("/new")
@@ -46,35 +55,126 @@ class ResearchController {
           HttpStatus.SERVICE_UNAVAILABLE);
     }
     try {
-      return new ModelAndView("redirect:/research/briefs/" + briefs.create(request));
+      String key = ResearchIntake.submissionKey(request);
+      String name = briefs.create(request, key);
+      try {
+        inbox.completeSubmission(key, link, name);
+      } catch (IOException | DataAccessException e) {
+        // The vault brief is already saved. Run now can reconcile it later.
+        log.warn("Could not update the Research inbox after writing a brief");
+      }
+      return new ModelAndView("redirect:/research/briefs/" + name);
     } catch (ResearchInputException e) {
       return form(request, e.getMessage(), HttpStatus.BAD_REQUEST);
     } catch (TranscriptUnavailableException e) {
       log.info("Transcript unavailable: {}", e.reason());
-      return form(
-          request,
-          "Couldn't get captions for this video. Paste the transcript text below and try again.",
-          HttpStatus.UNPROCESSABLE_CONTENT);
+      String message =
+          "Couldn't get captions for this video. Paste its transcript below to try again.";
+      return retain(request, message, message, HttpStatus.UNPROCESSABLE_CONTENT);
     } catch (ModelUnavailableException e) {
+      String message = "No model could write the brief.";
       ModelAndView page =
-          form(
+          retain(
               request,
-              "No model could write the brief. Each model was tried in order:",
+              message,
+              message + "\n" + String.join("\n", e.failures()),
               HttpStatus.SERVICE_UNAVAILABLE);
       page.addObject("modelFailures", e.failures());
       return page;
+    } catch (UncheckedIOException e) {
+      String message = "The brief could not be saved. Check the vault and try again.";
+      return retain(request, message, message, HttpStatus.SERVICE_UNAVAILABLE);
     }
+  }
+
+  private ModelAndView retain(
+      BriefService.Request request, String message, String reason, HttpStatus status) {
+    ModelAndView page = form(request, message, status);
+    try {
+      inbox.retain(request, reason);
+      page.addObject("savedForRetry", true);
+    } catch (IOException | UncheckedIOException | DataAccessException | IllegalStateException e) {
+      page.addObject(
+          "retryStorageProblem",
+          "Couldn't confirm the inbox save. Copy your draft or retry from this page.");
+    }
+    return page;
   }
 
   @GetMapping("/briefs/{name}")
   ModelAndView brief(@PathVariable String name) {
+    return briefPage(name, null, HttpStatus.OK);
+  }
+
+  @GetMapping("/briefs")
+  ModelAndView reviews(
+      @RequestParam(defaultValue = "all") String decision,
+      @RequestParam(required = false) String before) {
+    if (before != null && !ResearchVault.isBriefName(before)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    BriefReview.Decision filter = decision.equals("all") ? null : requireDecision(decision);
+    var cards = vault.reviews(filter, before, REVIEW_PAGE_SIZE + 1);
+    boolean more = cards.size() > REVIEW_PAGE_SIZE;
+    var page = new ModelAndView("research/briefs");
+    page.addObject("cards", more ? cards.subList(0, REVIEW_PAGE_SIZE) : cards);
+    page.addObject("decisions", Arrays.asList(BriefReview.Decision.values()));
+    page.addObject("filter", decision);
+    page.addObject("next", more ? cards.get(REVIEW_PAGE_SIZE - 1).name() : null);
+    return page;
+  }
+
+  @PostMapping("/briefs/{name}/review")
+  ModelAndView saveReview(
+      @PathVariable String name, @RequestParam String decision, @RequestParam String version) {
+    if (!ResearchVault.isBriefName(name) || !version.matches("[a-f0-9]{64}")) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    ResearchVault.ReviewResult saved;
+    try {
+      saved = vault.review(name, version, requireDecision(decision));
+    } catch (ResearchInputException e) {
+      return briefPage(name, e.getMessage(), HttpStatus.CONFLICT);
+    }
+    return switch (saved) {
+      case MISSING -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      case CHANGED ->
+          briefPage(
+              name,
+              "This brief changed since you opened it. Review the current version and try again.",
+              HttpStatus.CONFLICT);
+      case SAVED -> {
+        var redirect = new RedirectView("/research/briefs/" + name, true);
+        redirect.setStatusCode(HttpStatus.SEE_OTHER);
+        yield new ModelAndView(redirect);
+      }
+    };
+  }
+
+  @ExceptionHandler(UncheckedIOException.class)
+  ModelAndView briefStorageUnavailable() {
+    var page = new ModelAndView("research/briefs", new ModelMap(), HttpStatus.SERVICE_UNAVAILABLE);
+    page.addObject("problem", "Brief storage is unavailable. Check the configured Obsidian vault.");
+    return page;
+  }
+
+  private ModelAndView briefPage(String name, String problem, HttpStatus status) {
     String markdown =
         vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     ModelMap model = new ModelMap();
     model.put("name", name);
     model.put("markdown", markdown);
     model.put("obsidianUri", vault.obsidianUri(name));
-    return new ModelAndView("research/brief", model);
+    model.put("review", new BriefReview(markdown).summary(name));
+    model.put("decisions", Arrays.asList(BriefReview.Decision.values()));
+    model.put("version", BriefService.sha256(markdown));
+    model.put("problem", problem);
+    return new ModelAndView("research/brief", model, status);
+  }
+
+  private static BriefReview.Decision requireDecision(String key) {
+    return BriefReview.Decision.fromKey(key)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
   }
 
   private static ModelAndView form(BriefService.Request request, String error, HttpStatus status) {

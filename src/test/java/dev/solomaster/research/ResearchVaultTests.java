@@ -28,9 +28,9 @@ class ResearchVaultTests {
   }
 
   @Test
-  void findsTheVideosThatAlreadyHaveABrief() throws IOException {
+  void findsTheSourcesThatAlreadyHaveABrief() throws IOException {
     ResearchVault vault = vault();
-    assertThat(vault.briefedVideos()).isEmpty();
+    assertThat(vault.briefIndex().sources()).isEmpty();
 
     Path briefs = Files.createDirectories(vaultDir.resolve("SoloMaster/Research/Briefs"));
     Files.writeString(
@@ -53,10 +53,12 @@ class ResearchVaultTests {
         briefs.resolve("notes.md"), "---\nsource_url: https://youtu.be/ddddddddddd\n---\n", UTF_8);
     Files.write(briefs.resolve("2026-11-05-binary.md"), new byte[] {(byte) 0xff, (byte) 0xfe});
 
-    assertThat(vault.briefedVideos())
+    assertThat(vault.briefIndex().sources())
         .containsOnly(
-            java.util.Map.entry("aaaaaaaaaaa", "2026-11-01-loops.md"),
-            java.util.Map.entry("bbbbbbbbbbb", "2026-11-02-records.md"));
+            java.util.Map.entry(
+                "https://www.youtube.com/watch?v=aaaaaaaaaaa", "2026-11-01-loops.md"),
+            java.util.Map.entry("https://youtu.be/bbbbbbbbbbb", "2026-11-02-records.md"),
+            java.util.Map.entry("https://example.com/post", "2026-11-03-article.md"));
   }
 
   @Test
@@ -73,8 +75,10 @@ class ResearchVaultTests {
   void writesBriefsUnderResearchBriefsWithoutOverwriting() throws IOException {
     ResearchVault vault = vault();
 
-    String first = vault.writeBrief(DAY, "Loops & Boundaries!", name -> "one");
-    String second = vault.writeBrief(DAY, "Loops & Boundaries!", name -> "two " + name);
+    String first =
+        vault.writeBrief(DAY, "Loops & Boundaries!", name -> "one", name -> "source one");
+    String second =
+        vault.writeBrief(DAY, "Loops & Boundaries!", name -> "two " + name, name -> "source two");
 
     assertThat(first).isEqualTo("2026-09-29-loops-boundaries.md");
     assertThat(second).isEqualTo("2026-09-29-loops-boundaries-2.md");
@@ -94,15 +98,17 @@ class ResearchVaultTests {
   }
 
   @Test
-  void writesTheSourceNextToTheBriefName() throws IOException {
+  void preservesASourceCopyLeftByAnInterruptedWrite() throws IOException {
     ResearchVault vault = vault();
-    vault.writeSource("2026-09-29-loops.md", "transcript");
+    Path sources = Files.createDirectories(vaultDir.resolve("SoloMaster/Research/Sources"));
+    Path saved = Files.writeString(sources.resolve("2026-09-29-loops.md"), "earlier transcript");
 
-    assertThat(
-            Files.readString(vaultDir.resolve("SoloMaster/Research/Sources/2026-09-29-loops.md")))
-        .isEqualTo("transcript");
-    assertThatThrownBy(() -> vault.writeSource("../../outside.md", "x"))
-        .isInstanceOf(IllegalArgumentException.class);
+    String name = vault.writeBrief(DAY, "Loops", briefName -> briefName, briefName -> "transcript");
+
+    assertThat(name).isEqualTo("2026-09-29-loops-2.md");
+    assertThat(Files.readString(saved)).isEqualTo("earlier transcript");
+    assertThat(Files.readString(sources.resolve(name))).isEqualTo("transcript");
+    assertThat(vault.readBrief(name)).contains(name);
   }
 
   @ParameterizedTest
@@ -123,7 +129,7 @@ class ResearchVaultTests {
   @Test
   void refusesToReadASymlinkedBrief() throws IOException {
     ResearchVault vault = vault();
-    vault.writeBrief(DAY, "real", name -> "inside");
+    vault.writeBrief(DAY, "real", name -> "inside", name -> "source");
     Path outside = Files.writeString(vaultDir.resolve("outside.txt"), "secret", UTF_8);
     Files.createSymbolicLink(
         vaultDir.resolve("SoloMaster/Research/Briefs/2026-09-29-link.md"), outside);
@@ -137,7 +143,7 @@ class ResearchVaultTests {
     Files.createDirectories(vaultDir.resolve("SoloMaster"));
     Files.createSymbolicLink(vaultDir.resolve("SoloMaster/Research"), elsewhere);
 
-    assertThatThrownBy(() -> vault().writeBrief(DAY, "x", name -> "y"))
+    assertThatThrownBy(() -> vault().writeBrief(DAY, "x", name -> "y", name -> "source"))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -146,7 +152,7 @@ class ResearchVaultTests {
     Path elsewhere = Files.createTempDirectory("elsewhere");
     Files.createSymbolicLink(vaultDir.resolve("SoloMaster"), elsewhere);
 
-    assertThatThrownBy(() -> vault().writeBrief(DAY, "x", name -> "y"))
+    assertThatThrownBy(() -> vault().writeBrief(DAY, "x", name -> "y", name -> "source"))
         .isInstanceOf(IllegalStateException.class);
   }
 
