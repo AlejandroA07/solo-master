@@ -37,6 +37,10 @@ Open **Briefs** to review past research. On a brief, choose **Try**, **Keep for 
 or **Archive**, then save. Filter the list by decision to return to work you set aside. Decisions
 live in the Obsidian brief, and **Unreviewed** puts a brief back in the review queue.
 
+On a reviewed brief, open **Draft a practice question** and copy a claim from the body of the
+brief. In **Drafts**, write a question and an example answer, then choose **Approve for practice**.
+The approved exercise is available from **Drafts**, with a link back to its source.
+
 ## Using the pilot
 
 The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.

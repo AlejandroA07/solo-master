@@ -1,5 +1,6 @@
 package dev.solomaster.research;
 
+import dev.solomaster.learning.Drafts;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
@@ -30,11 +31,13 @@ class ResearchController {
   private final BriefService briefs;
   private final ResearchVault vault;
   private final InboxRun inbox;
+  private final Drafts drafts;
 
-  ResearchController(BriefService briefs, ResearchVault vault, InboxRun inbox) {
+  ResearchController(BriefService briefs, ResearchVault vault, InboxRun inbox, Drafts drafts) {
     this.briefs = briefs;
     this.vault = vault;
     this.inbox = inbox;
+    this.drafts = drafts;
   }
 
   @GetMapping("/new")
@@ -149,6 +152,53 @@ class ResearchController {
         yield new ModelAndView(redirect);
       }
     };
+  }
+
+  @PostMapping("/briefs/{name}/draft")
+  ModelAndView proposeExercise(
+      @PathVariable String name, @RequestParam String version, @RequestParam String excerpt) {
+    if (!ResearchVault.isBriefName(name)
+        || !version.matches("[a-f0-9]{64}")
+        || excerpt.length() > 1000
+        || excerpt.indexOf(0) >= 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    String markdown =
+        vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    var review = new BriefReview(markdown);
+    var summary = review.summary(name);
+    String claim = excerpt.replace("\r\n", "\n").strip();
+    if (!version.equals(BriefService.sha256(markdown))
+        || !summary.editable()
+        || summary.decision() == BriefReview.Decision.UNREVIEWED) {
+      return briefPage(
+              name, "A current, reviewed brief is required to create a draft.", HttpStatus.CONFLICT)
+          .addObject("draftExcerpt", excerpt);
+    }
+    if (claim.isBlank() || !review.containsExcerpt(markdown, claim)) {
+      return briefPage(
+              name, "Copy a short excerpt from the body of this brief.", HttpStatus.BAD_REQUEST)
+          .addObject("draftExcerpt", excerpt);
+    }
+    long id;
+    try {
+      id = drafts.propose(name, summary.title(), claim);
+    } catch (IllegalArgumentException e) {
+      return briefPage(
+              name,
+              "Check the brief title and excerpt before creating the draft.",
+              HttpStatus.BAD_REQUEST)
+          .addObject("draftExcerpt", excerpt);
+    } catch (DataAccessException e) {
+      return briefPage(
+              name,
+              "Draft storage is unavailable. Try again with the excerpt below.",
+              HttpStatus.SERVICE_UNAVAILABLE)
+          .addObject("draftExcerpt", excerpt);
+    }
+    var redirect = new RedirectView("/#drafts/" + id, true);
+    redirect.setStatusCode(HttpStatus.SEE_OTHER);
+    return new ModelAndView(redirect);
   }
 
   @ExceptionHandler(UncheckedIOException.class)

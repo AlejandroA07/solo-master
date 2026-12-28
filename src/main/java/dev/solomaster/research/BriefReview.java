@@ -42,6 +42,7 @@ final class BriefReview {
   record Summary(String name, String title, Decision decision, boolean editable) {}
 
   private final String header;
+  private final int bodyStart;
   private final MatchResult status;
   private final MatchResult triage;
   private final Decision decision;
@@ -51,7 +52,9 @@ final class BriefReview {
     var match = HEADER.matcher(markdown);
     match.region(0, Math.min(markdown.length(), ResearchVault.FRONT_MATTER_BYTES));
     match.useAnchoringBounds(false);
-    header = match.find() ? match.group(1) : "";
+    boolean found = match.find();
+    header = found ? match.group(1) : "";
+    bodyStart = found ? match.end() : markdown.length();
     status = singleProperty(header, STATUS);
     triage = singleProperty(header, TRIAGE);
     var titleProperty = singleProperty(header, TITLE);
@@ -61,6 +64,10 @@ final class BriefReview {
 
   Summary summary(String name) {
     return new Summary(name, title.isBlank() ? name : title, decision, decision != null);
+  }
+
+  boolean containsExcerpt(String markdown, String excerpt) {
+    return markdown.substring(bodyStart).replace("\r\n", "\n").contains(excerpt);
   }
 
   String update(String original, Decision selected) {
