@@ -13,6 +13,9 @@ The existing Research and Inbox pages remain available. Java and Spring Boot are
 Open **Skills** to see your SQL attempts, independent passes and next review dates.
 Developer Labs results appear there as practice results.
 
+**Today** puts an available due independent check first and can suggest a practice exercise
+from an unresolved mistake in the last seven days.
+
 ## Research inbox
 
 Set `SOLOMASTER_VAULT_PATH` to your Obsidian vault. Save articles with Obsidian Web Clipper directly under
@@ -58,6 +61,11 @@ Open **Inspect rows** to compare expected and returned rows for a failed scenari
 repository root, `node scripts/check-lab.mjs alert` and `node scripts/check-lab.mjs report` use the
 same checker and saved results. Set `SOLOMASTER_PORT` when the running app uses a different port.
 
+Open **Check history** to see completed comparisons for the selected assignment and which
+used the currently saved SQL. Open **Resume lab** from **Skills** or return to **Labs** to pick
+up where you left off. The upgrade keeps each checkpoint's last saved comparison, and subsequent
+checks build its history.
+
 The checker needs Python 3.11 or later with an SQLite build that supports a hard heap limit and
 the native macOS sandbox. Set `SOLOMASTER_LABS_PYTHON` to an absolute Python path if the checker
 doesn't find a suitable interpreter. Manual practice in DBeaver or Terminal works independently.
@@ -65,6 +73,9 @@ doesn't find a suitable interpreter. Manual practice in DBeaver or Terminal work
 After investigating, use **Write a handover** to summarise the latest attempts for Support.
 Write your own update before opening the example. **Save to Notes** stores your handover in
 Solo Master and the configured Obsidian vault.
+
+Use **Practise lab terms in Typing** or select **Overnight jobs handover** under **Typing → Passage**.
+The passage gives you extra English practice without changing course credit or lab results.
 
 The default lab folder is `.scratch/labs/overnight-jobs/`. Set `SOLOMASTER_LABS_PATH` to choose another parent folder. Repeating setup fills in missing files and preserves files you already have. Back up your saved SQL separately from the Solo Master application database.
 

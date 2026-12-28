@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -12,9 +13,10 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** Checks a saved version once and retains the latest comparison and completion by checkpoint. */
+/** Checks a saved version once and records comparisons by checkpoint. */
 final class LabChecks {
   static final int MAX_QUERY = 32_768;
+  private static final int HISTORY_PAGE_SIZE = 10;
 
   enum Checkpoint {
     ALERT("alert"),
@@ -47,6 +49,13 @@ final class LabChecks {
       boolean completed,
       LabCheckerWorker.Outcome outcome) {}
 
+  record HistoryEntry(
+      long id, String checkedAt, boolean matchesSavedQuery, LabCheckerWorker.Outcome outcome) {}
+
+  record History(List<HistoryEntry> attempts, Long before) {}
+
+  record Resume(String checkpoint) {}
+
   private record Saved(String version, String checkedAt, boolean completed, String report) {}
 
   private record Running(Checkpoint checkpoint, String version, CompletableFuture<Check> result) {}
@@ -76,6 +85,50 @@ final class LabChecks {
         LabCheckerWorker.JSON.readValue(saved.report(), LabCheckerWorker.Outcome.class));
   }
 
+  History history(Checkpoint checkpoint, Long before) {
+    if (before != null && before < 1) {
+      throw new IllegalArgumentException("Invalid history cursor");
+    }
+    String current = savedVersion(checkpoint);
+    List<HistoryEntry> rows =
+        db.sql(
+                """
+        SELECT id, checked_at, version, report FROM learning_lab_attempt
+        WHERE checkpoint = ? AND id < ? ORDER BY id DESC LIMIT ?
+        """)
+            .params(checkpoint.key, before == null ? Long.MAX_VALUE : before, HISTORY_PAGE_SIZE + 1)
+            .query(
+                (row, i) ->
+                    new HistoryEntry(
+                        row.getLong("id"),
+                        row.getString("checked_at"),
+                        row.getString("version").equals(current),
+                        LabCheckerWorker.JSON.readValue(
+                            row.getString("report"), LabCheckerWorker.Outcome.class)))
+            .list();
+    if (rows.size() <= HISTORY_PAGE_SIZE) {
+      return new History(rows, null);
+    }
+    return new History(rows.subList(0, HISTORY_PAGE_SIZE), rows.get(HISTORY_PAGE_SIZE - 1).id());
+  }
+
+  Resume resume() {
+    return db.sql("SELECT checkpoint FROM learning_lab_resume WHERE slot = 1")
+        .query((row, i) -> new Resume(row.getString("checkpoint")))
+        .optional()
+        .orElse(null);
+  }
+
+  void remember(Checkpoint checkpoint) {
+    db.sql(
+            """
+        INSERT INTO learning_lab_resume(slot, checkpoint) VALUES (1, ?)
+        ON CONFLICT(slot) DO UPDATE SET checkpoint = excluded.checkpoint
+        """)
+        .params(checkpoint.key)
+        .update();
+  }
+
   Check run(Checkpoint checkpoint) {
     byte[] sql;
     try {
@@ -103,6 +156,7 @@ final class LabChecks {
       return await(active);
     }
     try {
+      remember(checkpoint);
       Check result = compareAndSave(checkpoint, sql, version);
       started.result().complete(result);
       return result;
@@ -134,11 +188,8 @@ final class LabChecks {
     String now = Instant.now().toString();
     db.sql(
             """
-        INSERT INTO learning_lab_check (checkpoint, version, checked_at, completed, report)
+        INSERT INTO learning_lab_attempt (checkpoint, version, checked_at, completed, report)
         VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (checkpoint) DO UPDATE SET
-          version = excluded.version, checked_at = excluded.checked_at,
-          completed = MAX(learning_lab_check.completed, excluded.completed), report = excluded.report
         """)
         .params(
             checkpoint.key,
@@ -187,11 +238,15 @@ final class LabChecks {
   }
 
   private boolean changed(Checkpoint checkpoint, String expected) {
+    return !expected.equals(savedVersion(checkpoint));
+  }
+
+  private String savedVersion(Checkpoint checkpoint) {
     try {
       byte[] current = files.savedSolution(checkpoint);
-      return current == null || !expected.equals(version(current));
+      return current == null || current.length > MAX_QUERY ? null : version(current);
     } catch (IOException e) {
-      return true;
+      return null;
     }
   }
 

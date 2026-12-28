@@ -131,7 +131,9 @@ function routine() {
     )
     .join('')}</section>`;
 }
-function home() {
+function home(adaptive = false) {
+  const check = adaptive ? summary.plan.check : null;
+  const practice = adaptive ? summary.plan.practice : null;
   const finished = day.percent === 100,
     preview = lesson.id === 0,
     action = finished
@@ -150,10 +152,20 @@ function home() {
     ? 'Welcome back. Start with a short review, then pick up where you left off.'
     : lesson.subtitle;
   return (
-    heading(lesson.id === summary.current ? 'Today' : period(lesson.id), today) +
+    heading(adaptive || lesson.id === summary.current ? 'Today' : period(lesson.id), today) +
     `<section class="hero"><div><div class="kicker"><i></i> SQL basics <span> / </span> ${period(day.id)}</div>
-    <h2>${finished ? 'Daily goal complete' : escape(day.title)}</h2><p>${finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
-    <div class="actions">${button(action + ' ' + icon('arrow'), link(nextStage()))}${button(icon('type') + ' Just type', link('typing'), 'ghost')}</div></div>${ring(day.percent)}</section>
+    <h2>${check ? 'Review ' + escape(check.skill.toLowerCase()) : finished ? 'Daily goal complete' : escape(day.title)}</h2>
+    <p>${check ? `Due ${date(check.due)}. Try a fresh check before opening practice.`
+        : finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
+    <div class="actions">
+      ${check ? button('Start independent check ' + icon('arrow'), link('review', check.lesson)) : ''}
+      ${button(action + ' ' + icon('arrow'), link(nextStage()), check ? 'soft' : 'primary')}
+      ${button(icon('type') + ' Just type', link('typing'), 'ghost')}
+    </div></div>${ring(day.percent)}</section>
+    ${practice ? `<section class="card today-practice"><h2>Suggested practice</h2>
+      <p>Revisit ${escape(practice.skill.toLowerCase())} after a missed answer on ${date(practice.missedOn)}.</p>
+      ${button('Practise ' + escape(summary.days[practice.lesson].title.toLowerCase()), link('exercise', practice.lesson), 'soft')}
+    </section>` : ''}
     <div class="grid">${routine()}${courseCard()}</div>
     <div class="bottom">${preview ? 'Warm-up progress stays separate from your seven-day course.' : day.id === 8 ? 'Follow-up practice keeps your course history intact.' : 'Extra practice is optional and keeps your daily goal at 100%.'}
     ${button('Go further · +20 min ' + icon('arrow'), link('extra'), 'plain')}</div>`
@@ -247,7 +259,8 @@ async function skillMap(selected) {
   }).join('');
   return heading('SQL skill map', 'Your SQL practice, independent reviews and lab results.')
     + `<div class="stack">${cards}<section class="card"><h2>Developer Labs</h2>
-      <p>These are practice results from your saved queries.</p>${labRows}</section></div>`;
+      <p>These are practice results from your saved queries.</p>${labRows}
+      <div class="actions">${button('Resume lab', '/learning/labs', 'soft')}</div></section></div>`;
 }
 
 const draftLabels = { draft: 'Needs review', approved: 'Approved practice', rejected: 'Rejected' };
@@ -409,7 +422,9 @@ async function answer(stage, help) {
   feedback.innerHTML = `<div class="example ${good ? 'success' : ''}"><strong>${good ? 'Correct' + (result.helped ? ' · practice' : '') : help ? 'Worked example' : 'Try once more'}</strong>
     <p>${escape(result.explanation)}</p>
     ${result.checklist.length ? '<b>Check your explanation</b><ul>' + result.checklist.map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul><p>Now say it again in your own words.</p>' : ''}</div>
-    <div class="actions">${good ? follow() : '<button class="btn soft" id="retry">Back to the choices</button>'}</div>`;
+    <div class="actions">${good ? (currentPage === 'review' ? button('Back to Today', '#today') : follow())
+      : '<button class="btn soft" id="retry">Back to the choices</button>'
+        + (currentPage === 'review' ? button('Back to Today', '#today', 'plain') : '')}</div>`;
   if (good) {
     form.querySelectorAll('button,input').forEach((el) => (el.disabled = true));
     $('.lesson progress').value = day.percent;
@@ -422,32 +437,34 @@ async function answer(stage, help) {
   }
   feedback.scrollIntoView({ block: 'nearest' });
 }
-function typing(startTyping, page, word) {
-  const long = page === 'typing';
+function typing(startTyping, page, word, labTopic) {
+  const lab = page === 'lab-typing';
+  const long = page === 'typing' || lab;
   const sql = page === 'code';
-  const passage = word
-    ? word.example
-    : sql
-      ? lesson.code
-      : long
-        ? [
-            lesson.passage,
-            lesson.example,
-            ...Object.entries(lesson.terms).map(([name, text]) => name + ' - ' + text),
-          ].join(' ')
-        : lesson.passage;
+  let passage = lesson.passage;
+  if (word) passage = word.example;
+  else if (lab) passage = labTopic.passage;
+  else if (sql) passage = lesson.code;
+  else if (long) {
+    passage = [
+      lesson.passage,
+      lesson.example,
+      ...Object.entries(lesson.terms).map(([name, text]) => name + ' - ' + text),
+    ].join(' ');
+  }
   const modes = { typing: 'Passage', type: 'Quick', code: 'SQL' };
   const title = word
     ? escape(word.term)
     : `<select id="topic" aria-label="Practice topic">
-    ${summary.days.map((d) => `<option value="${d.id}" ${d.id === day.id ? 'selected' : ''}>${escape(d.title)}</option>`).join('')}
+    ${summary.days.map((d) => `<option value="${d.id}" ${!lab && d.id === day.id ? 'selected' : ''}>${escape(d.title)}</option>`).join('')}
+    ${long ? `<option value="lab" ${lab ? 'selected' : ''}>${escape(labTopic.title)}</option>` : ''}
   </select>`;
   const tabs = word
     ? button(icon('back') + ' Vocabulary', '#words', 'plain')
     : Object.entries(modes)
         .map(
           ([mode, label]) =>
-            `<a href="${link(mode)}" ${page === mode ? 'aria-current="page"' : ''}>${label}</a>`,
+            `<a href="${link(mode)}" ${(lab ? 'typing' : page) === mode ? 'aria-current="page"' : ''}>${label}</a>`,
         )
         .join('');
   main.innerHTML = `<div class="typeBar">
@@ -472,8 +489,13 @@ function typing(startTyping, page, word) {
       <label class="handSwitch">Hands <input type="checkbox" id="showHands" role="switch" checked></label>
     </div>
     <svg id="keyboard" viewBox="0 0 900 354" aria-hidden="true"></svg>`;
-  if (!word) $('#topic').onchange = (e) => (location.hash = link(page, e.target.value));
-  $('#restart').onclick = () => typing(startTyping, page, word);
+  if (!word) {
+    $('#topic').onchange = (event) => {
+      const topic = event.target.value;
+      location.hash = topic === 'lab' ? 'lab-typing' : link(lab ? 'typing' : page, topic);
+    };
+  }
+  $('#restart').onclick = () => typing(startTyping, page, word, labTopic);
   const actions = $('#typeActions');
   async function complete(seconds, mistakes) {
     actions.hidden = false;
@@ -491,9 +513,11 @@ function typing(startTyping, page, word) {
     if (!actions.isConnected) return;
     const next = word
       ? button('Vocabulary', '#words')
-      : long || sql
-        ? button('Next passage ' + icon('arrow'), link(page, (day.id + 1) % summary.days.length))
-        : follow();
+      : lab
+        ? button('Open Labs', '/learning/labs')
+        : long || sql
+          ? button('Next passage ' + icon('arrow'), link(page, (day.id + 1) % summary.days.length))
+          : follow();
     actions.innerHTML = `<strong>${icon('done')} Passage complete</strong>${next}<button class="btn soft" id="again">Type again</button>`;
     $('#again').onclick = $('#restart').onclick;
   }
@@ -748,7 +772,7 @@ async function render() {
   if (modal.open) modal.close();
   const draftRoute = location.hash.match(/^#(drafts|draft-practice)(?:\/([1-9]\d{0,14}))?$/);
   const [, page, id] = draftRoute || location.hash.match(
-    /^#(today|day|study|exercise|check|typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+    /^#(today|day|study|exercise|check|review|typing|lab-typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
   currentPage = page;
   main.inert = true;
@@ -756,7 +780,7 @@ async function render() {
     const data = await api('session' + (id && !draftRoute ? '?lesson=' + id : ''));
     if (mine !== generation) return;
     setSession(data);
-    const isTyping = ['typing', 'type', 'code', 'word'].includes(page);
+    const isTyping = ['typing', 'lab-typing', 'type', 'code', 'word'].includes(page);
     const section = draftRoute ? 'drafts' : isTyping
       ? 'typing'
       : ['week', 'skills', 'words', 'notes'].includes(page)
@@ -771,7 +795,7 @@ async function render() {
         section
       ] + ' · Solo Master';
     const views = {
-      today: home,
+      today: () => home(true),
       day: home,
       week,
       skills: () => skillMap(id),
@@ -780,6 +804,7 @@ async function render() {
       study,
       exercise: () => exercise('exercise'),
       check: () => exercise('check'),
+      review: () => exercise('check'),
       extra,
       finish,
       notes,
@@ -789,14 +814,15 @@ async function render() {
       location.replace('#words');
       return;
     }
-    const trainer = isTyping ? await import('./typing.js') : null;
+    const [trainer, labTopic] = isTyping
+      ? await Promise.all([import('./typing.js'), import('./lab-typing.js')]) : [];
     const content = views[page] ? await views[page]() : '';
     if (mine !== generation) return;
     main.innerHTML = content;
     main.inert = false;
     main.dataset.view = page;
     main.focus({ preventScroll: true });
-    if (trainer) typing(trainer.startTyping, page, page === 'word' ? selectedWord : null);
+    if (trainer) typing(trainer.startTyping, page, page === 'word' ? selectedWord : null, labTopic.LAB_TYPING);
     if (page === 'study')
       $('#studied').onclick = (e) =>
         guard(e.currentTarget, async () => {
@@ -804,11 +830,12 @@ async function render() {
           if (currentPage === 'study') location.hash = link(nextStage());
         });
     if ($('#problem')) {
+      const stage = page === 'review' ? 'check' : page;
       $('#problem').onsubmit = (e) => {
         e.preventDefault();
-        guard(e.submitter, () => answer(page, false));
+        guard(e.submitter, () => answer(stage, false));
       };
-      $('#help').onclick = (e) => guard(e.currentTarget, () => answer(page, true));
+      $('#help').onclick = (e) => guard(e.currentTarget, () => answer(stage, true));
     }
     if (page === 'words') bindWords();
     if (page === 'extra') bindBuilder();

@@ -83,6 +83,43 @@ class ProgressTests {
   }
 
   @Test
+  void todaySelectsTheEarliestDueSkillWithAnUnseenCheck() {
+    record(1, 0, "check", true, false);
+    record(2, 1, "check", true, false);
+    assertThat(on(0).plan().check()).isNull();
+    assertThat(on(2).plan().check())
+        .isEqualTo(new Progress.DueCheck(4, "Reading tables", monday.plusDays(1)));
+    record(4, 2, "check", false, true);
+    assertThat(on(2).plan().check().lesson()).isEqualTo(6);
+    record(6, 2, "check", false, true);
+    assertThat(on(2).plan().check())
+        .isEqualTo(new Progress.DueCheck(3, "Filtering rows", monday.plusDays(2)));
+  }
+
+  @Test
+  void todaySuggestsPracticeForAnUnresolvedRecentMistake() {
+    record(2, 0, "exercise", true, false);
+    record(2, 1, "check", false, false);
+    record(1, 2, "check", false, false);
+    assertThat(on(2).plan().practice())
+        .isEqualTo(new Progress.PracticeSuggestion(1, "Reading tables", monday.plusDays(2)));
+    record(1, 2, "exercise", true, false);
+    assertThat(on(2).plan().practice())
+        .isEqualTo(new Progress.PracticeSuggestion(3, "Filtering rows", monday.plusDays(1)));
+    assertThat(on(8).plan().practice()).isNull();
+    record(3, 8, "exercise", true, false);
+    assertThat(on(8).plan().practice()).isNull();
+  }
+
+  @Test
+  void openingHelpAloneDoesNotCreateATodayPracticeSuggestion() {
+    attempts.add(new Progress.Attempt(2, "check", monday, "help", false, true, 0, 0));
+    record(0, 0, "check", false, false);
+    assertThat(on(0).plan().practice()).isNull();
+    assertThat(on(0).plan().check()).isNull();
+  }
+
+  @Test
   void allPreparedActivitiesHaveValidResponsesAndFreshChecks() {
     assertThat(course.lessons()).hasSize(9);
     assertThat(course.lessons())

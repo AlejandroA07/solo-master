@@ -60,6 +60,12 @@
                     <p id="lab-check-version" class="labs-footnote" hidden></p>
                     <ul id="lab-check-scenarios"></ul>
                 </section>
+                <details id="lab-history" class="labs-help">
+                    <summary>Check history</summary>
+                    <p id="lab-history-status" role="status"></p>
+                    <ul id="lab-history-attempts"></ul>
+                    <button type="button" class="btn" id="older-lab-checks" hidden>Older checks</button>
+                </details>
                 <details id="lab-query-hint" class="labs-help">
                     <summary>Query hint</summary>
                     <p data-hint="alert">Which attempt number tells you the current state of <code>sync_catalog</code>?</p>
@@ -85,6 +91,7 @@
                     <p>Compare your note for the job names, evidence from the latest attempts, and a clear next action.</p>
                 </div>
             </form>
+            <p class="labs-footnote"><a href="/#lab-typing" class="btn soft">Practise lab terms in Typing</a></p>
         </section>
 
         <section class="labs-files" aria-labelledby="labs-files-heading">
