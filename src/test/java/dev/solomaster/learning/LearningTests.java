@@ -79,6 +79,13 @@ class LearningTests {
     var after = get("/session?lesson=1");
     assertThat(after.at("/summary/days/1/percent").asInt()).isEqualTo(100);
     assertThat(after.at("/summary/skills/0/successes").asInt()).isZero();
+    var map = get("/skills");
+    assertThat(map.at("/skills/0/skill/successes").asInt()).isZero();
+    assertThat(map.at("/skills/0/attempts/0/helped").asBoolean()).isTrue();
+    assertThat(map.at("/skills/0/attempts/1/outcome").asString()).isEqualTo("Help opened");
+    assertThat(map.at("/skills/0/attempts/0/lesson").asInt()).isEqualTo(1);
+    assertThat(map.at("/skills/0/freshCheck").asInt()).isEqualTo(4);
+    assertThat(map.toString()).doesNotContain("\"answer\"", "\"solution\"", "\"checklist\"");
   }
 
   @Test

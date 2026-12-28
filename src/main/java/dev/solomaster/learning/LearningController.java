@@ -44,6 +44,11 @@ public class LearningController {
     return practice.session(lesson);
   }
 
+  @GetMapping("/skills")
+  Practice.SkillMap skills() {
+    return practice.skillMap();
+  }
+
   @PostMapping("/attempt")
   @Transactional
   Practice.Feedback attempt(@RequestBody Practice.Submission input) {

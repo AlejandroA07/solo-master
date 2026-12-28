@@ -487,6 +487,12 @@ progress::-moz-progress-bar {
 .routine .actions {
   margin: 10px 0 16px;
 }
+.skill-attempts li + li {
+  margin-top: 6px;
+}
+.skill-attempts small {
+  display: block;
+}
 .skill {
   margin: 18px 0 0;
 }

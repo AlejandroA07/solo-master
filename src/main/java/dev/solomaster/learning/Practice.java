@@ -41,6 +41,25 @@ record Practice(JdbcClient db, Course course, Clock clock) {
       String url,
       List<Progress.Attempt> attempts) {}
 
+  record LabCompletion(String checkpoint, boolean completed, String checkedAt) {}
+
+  record SkillMap(LocalDate today, List<Progress.SkillDetail> skills, List<LabCompletion> labs) {}
+
+  SkillMap skillMap() {
+    var progress = progress();
+    var labs =
+        db.sql(
+                "SELECT checkpoint, completed, checked_at FROM learning_lab_check ORDER BY checkpoint")
+            .query(
+                (row, i) ->
+                    new LabCompletion(
+                        row.getString("checkpoint"),
+                        row.getBoolean("completed"),
+                        row.getString("checked_at")))
+            .list();
+    return new SkillMap(progress.today(), progress.skillDetails(), labs);
+  }
+
   Session session(Integer lesson) {
     var p = progress();
     var summary = p.summary();

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 /** Progress comes from distinct activities. Only a fresh first check can be evidence. */
 record Progress(Course course, LocalDate today, List<Attempt> history) {
@@ -21,6 +22,12 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
   record Day(int id, String title, int percent, List<String> done) {}
 
   record Skill(String name, int successes, LocalDate due) {}
+
+  record SkillActivity(
+      int lesson, String title, String stage, LocalDate day, String outcome, boolean helped) {}
+
+  record SkillDetail(
+      Skill skill, int firstLesson, Integer freshCheck, List<SkillActivity> attempts) {}
 
   record Typing(String name, int passages, int wpm, int mistakes) {}
 
@@ -85,6 +92,49 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
       }
     }
     return List.copyOf(result.values());
+  }
+
+  List<SkillDetail> skillDetails() {
+    return skills().stream()
+        .map(
+            skill -> {
+              List<Integer> checkLessons =
+                  IntStream.range(1, course.lessons().size())
+                      .boxed()
+                      .filter(id -> course.lesson(id).check().skill().equals(skill.name()))
+                      .toList();
+              Integer freshCheck =
+                  checkLessons.stream()
+                      .filter(id -> attempts(id, "check").isEmpty())
+                      .findFirst()
+                      .orElse(null);
+              var attempts =
+                  history.reversed().stream()
+                      .filter(a -> a.lesson() > 0)
+                      .filter(a -> a.stage().equals("exercise") || a.stage().equals("check"))
+                      .filter(
+                          a -> {
+                            var lesson = course.lesson(a.lesson());
+                            return (a.stage().equals("check")
+                                    ? lesson.check().skill()
+                                    : lesson.exercise().skill())
+                                .equals(skill.name());
+                          })
+                      .map(
+                          a ->
+                              new SkillActivity(
+                                  a.lesson(),
+                                  course.lesson(a.lesson()).title(),
+                                  a.stage(),
+                                  a.day(),
+                                  a.answer().equals("help")
+                                      ? "Help opened"
+                                      : a.correct() ? "Correct" : "Needs practice",
+                                  a.helped()))
+                      .toList();
+              return new SkillDetail(skill, checkLessons.getFirst(), freshCheck, attempts);
+            })
+        .toList();
   }
 
   Summary summary() {

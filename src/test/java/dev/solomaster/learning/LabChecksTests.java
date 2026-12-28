@@ -86,6 +86,17 @@ class LabChecksTests {
       assertThat(first.get("scenarios").size()).isEqualTo(4);
       assertThat(JSON.readTree(checked.body()).get("completed").asBoolean()).isTrue();
       assertThat(send(client, request("alert").GET()).statusCode()).isEqualTo(204);
+      var skillMap =
+          send(
+              client,
+              HttpRequest.newBuilder(
+                      URI.create("http://127.0.0.1:" + port + "/learning/api/skills"))
+                  .GET());
+      assertThat(skillMap.statusCode()).isEqualTo(200);
+      assertThat(JSON.readTree(skillMap.body()).at("/labs/0/checkpoint").asString())
+          .isEqualTo("report");
+      assertThat(JSON.readTree(skillMap.body()).at("/labs/0/completed").asBoolean()).isTrue();
+      assertThat(JSON.readTree(skillMap.body()).at("/skills/0/skill/successes").asInt()).isZero();
 
       Files.writeString(
           solution("report"),
