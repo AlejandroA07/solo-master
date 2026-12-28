@@ -37,6 +37,31 @@
         </form>
     </details>
     <pre class="brief" data-testid="brief-markdown" th:text="${markdown}">Brief</pre>
+    <section id="discussion" class="mt-4" aria-labelledby="discussion-heading">
+        <h2 id="discussion-heading" class="h4">Discussion</h2>
+        <pre class="brief" data-testid="discussion-history" th:unless="${#strings.isEmpty(discussionHistory)}"
+             th:text="${discussionHistory}">Saved discussion</pre>
+        <p class="alert alert-warning" role="alert" th:if="${discussionProblem}"
+           th:text="${discussionProblem}">Discussion problem</p>
+        <pre class="brief" th:unless="${#strings.isEmpty(discussionReply)}"
+             data-testid="unsaved-discussion-reply" th:text="${discussionReply}">Unsaved reply</pre>
+        <form method="post" th:action="@{/research/briefs/{name}/discussion(name=${name})}"
+              data-research-form data-pending-label="Waiting for reply…">
+            <input type="hidden" name="version" th:value="${version}">
+            <label for="discussion-question" class="form-label">Follow-up question</label>
+            <textarea class="form-control mb-2" id="discussion-question" name="question" rows="3"
+                      th:attr="maxlength=${maxQuestion}" required th:text="${discussionQuestion}"></textarea>
+            <p class="form-text">The configured Research model receives this brief, recent discussion, and your question.</p>
+            <button type="submit" class="btn btn-primary" data-research-submit>
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true" hidden data-research-spinner></span>
+                <span data-research-label>Ask about this brief</span>
+            </button>
+        </form>
+        <p class="form-text mt-2" hidden data-research-progress role="status">
+            Waiting for a reply for <span data-research-elapsed>0s</span>.
+        </p>
+    </section>
+    <script th:src="@{/js/research-progress.js}" defer></script>
 </main>
 </body>
 </html>

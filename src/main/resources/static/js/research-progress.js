@@ -27,7 +27,7 @@
     const startedAt = Date.now();
     button.disabled = true;
     spinner.hidden = false;
-    label.textContent = "Writing brief...";
+    label.textContent = form.dataset.pendingLabel || "Writing brief...";
     elapsed.textContent = formatSeconds(0);
     panel.hidden = false;
     form.setAttribute("aria-busy", "true");

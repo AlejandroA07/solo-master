@@ -32,12 +32,19 @@ class ResearchController {
   private final ResearchVault vault;
   private final InboxRun inbox;
   private final Drafts drafts;
+  private final BriefDiscussion discussion;
 
-  ResearchController(BriefService briefs, ResearchVault vault, InboxRun inbox, Drafts drafts) {
+  ResearchController(
+      BriefService briefs,
+      ResearchVault vault,
+      InboxRun inbox,
+      Drafts drafts,
+      BriefDiscussion discussion) {
     this.briefs = briefs;
     this.vault = vault;
     this.inbox = inbox;
     this.drafts = drafts;
+    this.discussion = discussion;
   }
 
   @GetMapping("/new")
@@ -133,7 +140,7 @@ class ResearchController {
     if (!ResearchVault.isBriefName(name) || !version.matches("[a-f0-9]{64}")) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
-    ResearchVault.ReviewResult saved;
+    ResearchVault.EditResult saved;
     try {
       saved = vault.review(name, version, requireDecision(decision));
     } catch (ResearchInputException e) {
@@ -152,6 +159,95 @@ class ResearchController {
         yield new ModelAndView(redirect);
       }
     };
+  }
+
+  @PostMapping("/briefs/{name}/discussion")
+  ModelAndView discuss(
+      @PathVariable String name, @RequestParam String version, @RequestParam String question) {
+    if (!ResearchVault.isBriefName(name)
+        || !version.matches("[a-f0-9]{64}")
+        || question.length() > BriefDiscussion.MAX_QUESTION
+        || question.indexOf(0) >= 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    String markdown =
+        vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    String prompt = question.replace("\r\n", "\n").strip();
+    if (prompt.isBlank()) {
+      return discussionPage(
+          name, markdown, question, "", "Enter a follow-up question.", HttpStatus.BAD_REQUEST);
+    }
+    if (!version.equals(BriefService.sha256(markdown))) {
+      return discussionPage(
+          name,
+          markdown,
+          question,
+          "",
+          "The brief changed. Read the current version and try again.",
+          HttpStatus.CONFLICT);
+    }
+    BriefDiscussion.Turn result;
+    try {
+      result = discussion.ask(name, version, markdown, prompt);
+    } catch (ModelUnavailableException e) {
+      return discussionPage(
+          name,
+          markdown,
+          question,
+          "",
+          "No Research model could answer. Your question is still here to retry.",
+          HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    return switch (result.status()) {
+      case SAVED -> {
+        var redirect = new RedirectView("/research/briefs/" + name + "#discussion", true);
+        redirect.setStatusCode(HttpStatus.SEE_OTHER);
+        yield new ModelAndView(redirect);
+      }
+      case BUSY ->
+          discussionPage(
+              name,
+              markdown,
+              question,
+              "",
+              "Another brief discussion is waiting for a reply.",
+              HttpStatus.CONFLICT);
+      case CHANGED ->
+          discussionPage(
+              name,
+              markdown,
+              question,
+              result.answer(),
+              "The brief changed while the model was answering. Copy the reply below before continuing.",
+              HttpStatus.CONFLICT);
+      case UNWRITABLE ->
+          discussionPage(
+              name,
+              markdown,
+              question,
+              result.answer(),
+              "The reply could not be saved to the vault. Copy it below.",
+              HttpStatus.SERVICE_UNAVAILABLE);
+    };
+  }
+
+  private ModelAndView discussionPage(
+      String name,
+      String snapshot,
+      String question,
+      String answer,
+      String problem,
+      HttpStatus status) {
+    String markdown;
+    try {
+      markdown = vault.readBrief(name).orElse(snapshot);
+    } catch (UncheckedIOException e) {
+      markdown = snapshot;
+    }
+    return briefPage(name, markdown, null, status)
+        .addObject("discussionQuestion", question)
+        .addObject("discussionReply", answer)
+        .addObject("discussionProblem", problem);
   }
 
   @PostMapping("/briefs/{name}/draft")
@@ -211,9 +307,16 @@ class ResearchController {
   private ModelAndView briefPage(String name, String problem, HttpStatus status) {
     String markdown =
         vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    return briefPage(name, markdown, problem, status);
+  }
+
+  private ModelAndView briefPage(String name, String markdown, String problem, HttpStatus status) {
     ModelMap model = new ModelMap();
+    var view = BriefDiscussion.view(markdown);
     model.put("name", name);
-    model.put("markdown", markdown);
+    model.put("markdown", view.brief());
+    model.put("discussionHistory", view.discussion());
+    model.put("maxQuestion", BriefDiscussion.MAX_QUESTION);
     model.put("obsidianUri", vault.obsidianUri(name));
     model.put("review", new BriefReview(markdown).summary(name));
     model.put("decisions", Arrays.asList(BriefReview.Decision.values()));
