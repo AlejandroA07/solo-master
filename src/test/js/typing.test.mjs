@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TypingRun } from '../../main/resources/static/js/typing.js';
 import { guideKeys } from '../../main/resources/static/js/keyboard.js';
+import { LAB_TYPING } from '../../main/resources/static/js/lab-typing.js';
 
 test('a correction is yellow only at the missed position, even after multiple attempts', () => {
   const run = new TypingRun('jobs');
@@ -84,4 +85,14 @@ test('every prepared typing character has a key guide', () => {
       assert.ok(guideKeys(ch).length, ch);
     }
   }
+});
+
+test('the lab handover passage has keyboard guidance and can be completed', () => {
+  const run = new TypingRun(LAB_TYPING.passage);
+  for (const [index, character] of Array.from(LAB_TYPING.passage).entries()) {
+    assert.ok(guideKeys(character).length, character);
+    run.type(character, index * 100);
+  }
+  assert.equal(run.cursor, -1);
+  assert.equal(run.mistakes, 0);
 });

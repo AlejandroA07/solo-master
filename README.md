@@ -66,6 +66,9 @@ After investigating, use **Write a handover** to summarise the latest attempts f
 Write your own update before opening the example. **Save to Notes** stores your handover in
 Solo Master and the configured Obsidian vault.
 
+Use **Practise lab terms in Typing** or select **Overnight jobs handover** under **Typing → Passage**.
+The passage gives you extra English practice without changing course credit or lab results.
+
 The default lab folder is `.scratch/labs/overnight-jobs/`. Set `SOLOMASTER_LABS_PATH` to choose another parent folder. Repeating setup fills in missing files and preserves files you already have. Back up your saved SQL separately from the Solo Master application database.
 
 ## Backup and recovery

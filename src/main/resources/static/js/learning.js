@@ -422,32 +422,34 @@ async function answer(stage, help) {
   }
   feedback.scrollIntoView({ block: 'nearest' });
 }
-function typing(startTyping, page, word) {
-  const long = page === 'typing';
+function typing(startTyping, page, word, labTopic) {
+  const lab = page === 'lab-typing';
+  const long = page === 'typing' || lab;
   const sql = page === 'code';
-  const passage = word
-    ? word.example
-    : sql
-      ? lesson.code
-      : long
-        ? [
-            lesson.passage,
-            lesson.example,
-            ...Object.entries(lesson.terms).map(([name, text]) => name + ' - ' + text),
-          ].join(' ')
-        : lesson.passage;
+  let passage = lesson.passage;
+  if (word) passage = word.example;
+  else if (lab) passage = labTopic.passage;
+  else if (sql) passage = lesson.code;
+  else if (long) {
+    passage = [
+      lesson.passage,
+      lesson.example,
+      ...Object.entries(lesson.terms).map(([name, text]) => name + ' - ' + text),
+    ].join(' ');
+  }
   const modes = { typing: 'Passage', type: 'Quick', code: 'SQL' };
   const title = word
     ? escape(word.term)
     : `<select id="topic" aria-label="Practice topic">
-    ${summary.days.map((d) => `<option value="${d.id}" ${d.id === day.id ? 'selected' : ''}>${escape(d.title)}</option>`).join('')}
+    ${summary.days.map((d) => `<option value="${d.id}" ${!lab && d.id === day.id ? 'selected' : ''}>${escape(d.title)}</option>`).join('')}
+    ${long ? `<option value="lab" ${lab ? 'selected' : ''}>${escape(labTopic.title)}</option>` : ''}
   </select>`;
   const tabs = word
     ? button(icon('back') + ' Vocabulary', '#words', 'plain')
     : Object.entries(modes)
         .map(
           ([mode, label]) =>
-            `<a href="${link(mode)}" ${page === mode ? 'aria-current="page"' : ''}>${label}</a>`,
+            `<a href="${link(mode)}" ${(lab ? 'typing' : page) === mode ? 'aria-current="page"' : ''}>${label}</a>`,
         )
         .join('');
   main.innerHTML = `<div class="typeBar">
@@ -472,8 +474,13 @@ function typing(startTyping, page, word) {
       <label class="handSwitch">Hands <input type="checkbox" id="showHands" role="switch" checked></label>
     </div>
     <svg id="keyboard" viewBox="0 0 900 354" aria-hidden="true"></svg>`;
-  if (!word) $('#topic').onchange = (e) => (location.hash = link(page, e.target.value));
-  $('#restart').onclick = () => typing(startTyping, page, word);
+  if (!word) {
+    $('#topic').onchange = (event) => {
+      const topic = event.target.value;
+      location.hash = topic === 'lab' ? 'lab-typing' : link(lab ? 'typing' : page, topic);
+    };
+  }
+  $('#restart').onclick = () => typing(startTyping, page, word, labTopic);
   const actions = $('#typeActions');
   async function complete(seconds, mistakes) {
     actions.hidden = false;
@@ -491,9 +498,11 @@ function typing(startTyping, page, word) {
     if (!actions.isConnected) return;
     const next = word
       ? button('Vocabulary', '#words')
-      : long || sql
-        ? button('Next passage ' + icon('arrow'), link(page, (day.id + 1) % summary.days.length))
-        : follow();
+      : lab
+        ? button('Open Labs', '/learning/labs')
+        : long || sql
+          ? button('Next passage ' + icon('arrow'), link(page, (day.id + 1) % summary.days.length))
+          : follow();
     actions.innerHTML = `<strong>${icon('done')} Passage complete</strong>${next}<button class="btn soft" id="again">Type again</button>`;
     $('#again').onclick = $('#restart').onclick;
   }
@@ -748,7 +757,7 @@ async function render() {
   if (modal.open) modal.close();
   const draftRoute = location.hash.match(/^#(drafts|draft-practice)(?:\/([1-9]\d{0,14}))?$/);
   const [, page, id] = draftRoute || location.hash.match(
-    /^#(today|day|study|exercise|check|typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+    /^#(today|day|study|exercise|check|typing|lab-typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
   currentPage = page;
   main.inert = true;
@@ -756,7 +765,7 @@ async function render() {
     const data = await api('session' + (id && !draftRoute ? '?lesson=' + id : ''));
     if (mine !== generation) return;
     setSession(data);
-    const isTyping = ['typing', 'type', 'code', 'word'].includes(page);
+    const isTyping = ['typing', 'lab-typing', 'type', 'code', 'word'].includes(page);
     const section = draftRoute ? 'drafts' : isTyping
       ? 'typing'
       : ['week', 'skills', 'words', 'notes'].includes(page)
@@ -789,14 +798,15 @@ async function render() {
       location.replace('#words');
       return;
     }
-    const trainer = isTyping ? await import('./typing.js') : null;
+    const [trainer, labTopic] = isTyping
+      ? await Promise.all([import('./typing.js'), import('./lab-typing.js')]) : [];
     const content = views[page] ? await views[page]() : '';
     if (mine !== generation) return;
     main.innerHTML = content;
     main.inert = false;
     main.dataset.view = page;
     main.focus({ preventScroll: true });
-    if (trainer) typing(trainer.startTyping, page, page === 'word' ? selectedWord : null);
+    if (trainer) typing(trainer.startTyping, page, page === 'word' ? selectedWord : null, labTopic.LAB_TYPING);
     if (page === 'study')
       $('#studied').onclick = (e) =>
         guard(e.currentTarget, async () => {
