@@ -45,12 +45,14 @@ class RunItems {
     insert(channel, itemKey, title, DONE, briefName, now);
   }
 
+  // Instant.toString() varies the number of fractional digits. Ignore the UTC suffix when
+  // sorting so that an earlier instant sorts first when it is a prefix of a later one.
   /** Queued and failed items, oldest first. */
   List<RunItem> pending(int limit) {
     return db.sql(
             "SELECT "
                 + COLUMNS
-                + " FROM run_item WHERE status IN (?, ?) ORDER BY created_at, id LIMIT ?")
+                + " FROM run_item WHERE status IN (?, ?) ORDER BY rtrim(created_at, 'Z'), id LIMIT ?")
         .params(QUEUED, FAILED, limit)
         .query(RunItems::map)
         .list();
@@ -58,7 +60,10 @@ class RunItems {
 
   /** Most recently changed first. */
   List<RunItem> recent(int limit) {
-    return db.sql("SELECT " + COLUMNS + " FROM run_item ORDER BY updated_at DESC, id DESC LIMIT ?")
+    return db.sql(
+            "SELECT "
+                + COLUMNS
+                + " FROM run_item ORDER BY rtrim(updated_at, 'Z') DESC, id DESC LIMIT ?")
         .params(limit)
         .query(RunItems::map)
         .list();

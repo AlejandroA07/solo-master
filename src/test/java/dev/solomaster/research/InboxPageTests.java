@@ -152,6 +152,28 @@ class InboxPageTests {
   }
 
   @Test
+  void ordersSavedInstantsWithDifferentFractionalPrecision() {
+    var items = new RunItems(db);
+    items.addQueued(
+        InboxRun.PLAYLIST,
+        "aaaaaaaaaaa",
+        "Older",
+        java.time.Instant.parse("2026-12-28T08:44:41.123Z"));
+    items.addQueued(
+        InboxRun.PLAYLIST,
+        "bbbbbbbbbbb",
+        "Newer",
+        java.time.Instant.parse("2026-12-28T08:44:41.123456Z"));
+
+    assertThat(items.pending(10))
+        .extracting(RunItems.RunItem::title)
+        .containsExactly("Older", "Newer");
+    assertThat(items.recent(10))
+        .extracting(RunItems.RunItem::title)
+        .containsExactly("Newer", "Older");
+  }
+
+  @Test
   void showsAnEmptyInbox() {
     String page = page();
 
