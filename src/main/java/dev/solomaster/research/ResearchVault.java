@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -170,35 +171,43 @@ class ResearchVault {
     }
   }
 
-  enum ReviewResult {
+  enum EditResult {
     SAVED,
     MISSING,
     CHANGED
   }
 
-  synchronized ReviewResult review(String name, String version, BriefReview.Decision decision) {
+  EditResult review(String name, String version, BriefReview.Decision decision) {
+    return updateBrief(
+        name, version, original -> new BriefReview(original).update(original, decision));
+  }
+
+  synchronized EditResult updateBrief(String name, String version, UnaryOperator<String> change) {
     try {
       Path path = briefPath(name);
       if (path == null) {
-        return ReviewResult.MISSING;
+        return EditResult.MISSING;
       }
       String original = readBrief(path);
       if (!version.equals(BriefService.sha256(original))) {
-        return ReviewResult.CHANGED;
+        return EditResult.CHANGED;
       }
-      String updated = new BriefReview(original).update(original, decision);
+      String updated = change.apply(original);
       if (original.equals(updated)) {
-        return ReviewResult.SAVED;
+        return EditResult.SAVED;
       }
-      Path staging = Files.createTempFile(path.getParent(), ".review-", ".tmp");
+      if (updated.getBytes(UTF_8).length > MAX_BRIEF_BYTES) {
+        throw new ResearchInputException("This brief is too large to update.");
+      }
+      Path staging = Files.createTempFile(path.getParent(), ".brief-edit-", ".tmp");
       try {
         Files.writeString(staging, updated, UTF_8);
         if (briefPath(name) == null || !original.equals(readBrief(path))) {
-          return ReviewResult.CHANGED;
+          return EditResult.CHANGED;
         }
         Files.move(
             staging, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        return ReviewResult.SAVED;
+        return EditResult.SAVED;
       } finally {
         Files.deleteIfExists(staging);
       }

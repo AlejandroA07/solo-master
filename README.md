@@ -44,6 +44,10 @@ On a reviewed brief, open **Draft a practice question** and copy a claim from th
 brief. In **Drafts**, write a question and an example answer, then choose **Approve for practice**.
 The approved exercise is available from **Drafts**, with a link back to its source.
 
+Use **Discussion** on a brief to ask about a claim or trade-off. The configured Research model
+receives the brief, recent discussion, and your question. Solo Master saves the dated reply and
+its model details in the same Obsidian brief, where later questions can build on it.
+
 ## Using the pilot
 
 The first database week starts Monday 21 December 2026 in Stockholm. A warm-up and a follow-up are available outside the seven sessions. Use **Course** to choose any day. Each session credits study (30%), practice (40%), a check (20%) and visible typing (10%). On a new day the next unfinished core session comes first. The course percentage averages the seven sessions. Only a fresh independent answer and two later successes can demonstrate mastery.

@@ -49,6 +49,11 @@ class ResearchConfiguration {
   }
 
   @Bean
+  BriefDiscussion briefDiscussion(ResearchVault vault, ModelClient model) {
+    return new BriefDiscussion(vault, model, Clock.systemDefaultZone());
+  }
+
+  @Bean
   YouTubePlaylist youTubePlaylist(ResearchProperties properties) {
     ResearchProperties.YouTube youtube = properties.youtube();
     return new YouTubePlaylist(
