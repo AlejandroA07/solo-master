@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,9 +28,11 @@ public class LearningController {
   private final Course course;
   private final Notes notes;
   private final Vocabulary vocabulary;
+  private final Drafts drafts;
 
   LearningController(
       JdbcClient db,
+      Drafts drafts,
       @Value("${solomaster.learning.vault-path}") String vault,
       @Value("${solomaster.learning.log:.scratch/language.md}") String log)
       throws IOException {
@@ -37,6 +40,7 @@ public class LearningController {
     practice = new Practice(db, course, Clock.system(ZoneId.of("Europe/Stockholm")));
     notes = new Notes(vault);
     vocabulary = new Vocabulary(db, log);
+    this.drafts = drafts;
   }
 
   @GetMapping("/session")
@@ -47,6 +51,36 @@ public class LearningController {
   @GetMapping("/skills")
   Practice.SkillMap skills() {
     return practice.skillMap();
+  }
+
+  @GetMapping("/drafts")
+  List<Drafts.Summary> drafts() {
+    return drafts.summaries();
+  }
+
+  @GetMapping("/drafts/{id}")
+  ResponseEntity<Drafts.Draft> draft(@PathVariable long id) {
+    return ResponseEntity.of(drafts.find(id));
+  }
+
+  @PostMapping("/drafts/{id}")
+  ResponseEntity<Drafts.Draft> reviewDraft(
+      @PathVariable long id, @RequestBody Drafts.Review review) {
+    boolean saved = drafts.review(id, review);
+    return drafts
+        .find(id)
+        .map(draft -> ResponseEntity.status(saved ? 200 : 409).body(draft))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  @GetMapping("/drafts/{id}/exercise")
+  ResponseEntity<Drafts.Exercise> draftExercise(@PathVariable long id) {
+    return ResponseEntity.of(drafts.exercise(id));
+  }
+
+  @GetMapping("/drafts/{id}/example")
+  ResponseEntity<Drafts.Example> draftExample(@PathVariable long id) {
+    return ResponseEntity.of(drafts.example(id));
   }
 
   @PostMapping("/attempt")

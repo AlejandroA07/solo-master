@@ -25,6 +25,17 @@
         <button type="submit" class="btn btn-primary">Save decision</button>
     </form>
     <p class="form-text" th:unless="${review.editable}">Review custom properties in Obsidian.</p>
+    <details class="mb-3" th:if="${review.editable and review.decision.key() != 'unreviewed'}"
+             th:attr="open=${draftExcerpt != null ? 'open' : null}">
+        <summary>Draft a practice question</summary>
+        <form method="post" class="mt-2" th:action="@{/research/briefs/{name}/draft(name=${name})}">
+            <input type="hidden" name="version" th:value="${version}">
+            <label for="draft-excerpt" class="form-label">Copy the claim you want to practise from the brief.</label>
+            <textarea class="form-control mb-2" id="draft-excerpt" name="excerpt" rows="3"
+                      maxlength="1000" required th:text="${draftExcerpt}"></textarea>
+            <button type="submit" class="btn btn-outline-primary">Create draft in Learning</button>
+        </form>
+    </details>
     <pre class="brief" data-testid="brief-markdown" th:text="${markdown}">Brief</pre>
 </main>
 </body>

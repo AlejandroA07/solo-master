@@ -250,6 +250,107 @@ async function skillMap(selected) {
       <p>These are practice results from your saved queries.</p>${labRows}</section></div>`;
 }
 
+const draftLabels = { draft: 'Needs review', approved: 'Approved practice', rejected: 'Rejected' };
+const briefSource = (draft) => `<a href="/research/briefs/${encodeURIComponent(draft.sourceName)}">${escape(draft.sourceTitle)}</a>`;
+
+async function exerciseDrafts(id) {
+  if (!id) {
+    const items = await api('drafts');
+    const groups = Object.entries(draftLabels).map(([status, title]) => {
+      const entries = items.filter((draft) => draft.status === status);
+      if (!entries.length) return '';
+      return `<section class="card"><h2>${title}</h2><ul class="skill-attempts">${entries.map((draft) =>
+        `<li><a href="#${status === 'approved' ? 'draft-practice' : 'drafts'}/${draft.id}">${escape(draft.question || draft.excerpt)}</a>
+        <small>${escape(draft.sourceTitle)}</small></li>`).join('')}</ul></section>`;
+    }).join('');
+    return heading('Exercise drafts', 'Review a claim and write a question before adding it to practice.')
+      + (groups ? `<div class="stack">${groups}</div>`
+        : '<section class="card"><p>No drafts yet. <a href="/research/briefs">Open a reviewed Research brief</a> to create one.</p></section>');
+  }
+  const draft = await api('drafts/' + id);
+  const active = draft.status === 'draft';
+  return heading(draftLabels[draft.status], 'Read the source before deciding what you want to recall.')
+    + `<div class="workspace stack"><section class="card">
+      <p>Source brief · ${briefSource(draft)}</p>
+      <blockquote class="example">${escape(draft.excerpt)}</blockquote>
+      <form id="draft-review" data-revision="${draft.revision}">
+        <label>Practice question<textarea name="question" maxlength="1000" rows="3" ${active ? '' : 'readonly'}>${escape(draft.question)}</textarea></label>
+        <label>Example answer<textarea name="answer" maxlength="4000" rows="5" ${active ? '' : 'readonly'}>${escape(draft.answer)}</textarea></label>
+        <p id="draft-feedback" role="status"></p>
+        <div class="actions">
+          ${active ? '<button class="btn primary" value="approve">Approve for practice</button>'
+            + '<button class="btn soft" value="save">Save draft</button><button class="btn ghost" value="reject">Reject</button>'
+            : draft.status === 'rejected' ? '<button class="btn soft" value="reopen">Reopen draft</button>'
+            : button('Open exercise', '#draft-practice/' + id)}
+          ${button('All drafts', '#drafts', 'plain')}
+        </div>
+      </form></section></div>`;
+}
+
+function bindDraftReview(id) {
+  const form = $('#draft-review');
+  if (!form) return;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const submitter = event.submitter;
+    if (!submitter || form.dataset.saving) return;
+    const question = form.elements.question.value.trim();
+    const answer = form.elements.answer.value.trim();
+    if (submitter.value === 'approve' && (!question || !answer)) {
+      $('#draft-feedback').textContent = 'Write both a question and an example answer before approving.';
+      return;
+    }
+    guard(submitter, async () => {
+      form.dataset.saving = 'true';
+      try {
+        const saved = await api('drafts/' + id, {
+          action: submitter.value, revision: Number(form.dataset.revision), question, answer,
+        });
+        if (!form.isConnected) return;
+        if (saved.conflict) {
+          $('#draft-feedback').textContent = 'This draft changed. Copy your edits before reopening it.';
+        } else if (saved.status === 'approved') {
+          location.hash = 'draft-practice/' + id;
+        } else if (submitter.value === 'save') {
+          form.dataset.revision = saved.revision;
+          $('#draft-feedback').textContent = 'Draft saved.';
+        } else {
+          await render();
+        }
+      } finally {
+        delete form.dataset.saving;
+      }
+    });
+  };
+}
+
+async function draftPractice(id) {
+  const draft = await api('drafts/' + id + '/exercise');
+  return heading('Practice question', 'Try an answer before revealing the example.')
+    + `<div class="workspace"><section class="card">
+      <p class="question">${escape(draft.question)}</p>
+      <label>Your answer<textarea maxlength="4000" rows="5"></textarea></label>
+      <div class="actions"><button type="button" class="btn primary" id="reveal-draft">Reveal example answer</button>
+        ${button('All drafts', '#drafts', 'plain')}</div>
+      <div id="draft-example" aria-live="polite" hidden>
+        <h2>Reviewed example</h2><pre class="example"></pre><p>Source brief · ${briefSource(draft)}</p>
+      </div>
+    </section></div>`;
+}
+
+function bindDraftPractice(id) {
+  $('#reveal-draft').onclick = (event) => {
+    const control = event.currentTarget;
+    guard(control, async () => {
+      const example = await api('drafts/' + id + '/example');
+      if (!control.isConnected) return;
+      $('#draft-example pre').textContent = example.answer;
+      $('#draft-example').hidden = false;
+      control.hidden = true;
+    });
+  };
+}
+
 function frame(title, content) {
   return `<div class="workspace"><div class="row lead">${button(icon('back') + ' Routine', link('day'), 'plain')}${quickNote()}</div>
     <section class="card lesson"><div class="row"><div class="kicker">${period(day.id)} · ${escape(day.title)}</div><strong>${day.percent}%</strong></div>
@@ -645,17 +746,18 @@ let generation = 0;
 async function render() {
   const mine = ++generation;
   if (modal.open) modal.close();
-  const [, page, id] = location.hash.match(
+  const draftRoute = location.hash.match(/^#(drafts|draft-practice)(?:\/([1-9]\d{0,14}))?$/);
+  const [, page, id] = draftRoute || location.hash.match(
     /^#(today|day|study|exercise|check|typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
   currentPage = page;
   main.inert = true;
   try {
-    const data = await api('session' + (id ? '?lesson=' + id : ''));
+    const data = await api('session' + (id && !draftRoute ? '?lesson=' + id : ''));
     if (mine !== generation) return;
     setSession(data);
     const isTyping = ['typing', 'type', 'code', 'word'].includes(page);
-    const section = isTyping
+    const section = draftRoute ? 'drafts' : isTyping
       ? 'typing'
       : ['week', 'skills', 'words', 'notes'].includes(page)
         ? page
@@ -665,7 +767,7 @@ async function render() {
       else a.removeAttribute('aria-current');
     });
     document.title =
-      { typing: 'Typing', week: 'Course', skills: 'Skills', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
+      { typing: 'Typing', week: 'Course', skills: 'Skills', drafts: 'Drafts', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
         section
       ] + ' · Solo Master';
     const views = {
@@ -673,6 +775,8 @@ async function render() {
       day: home,
       week,
       skills: () => skillMap(id),
+      drafts: () => exerciseDrafts(id),
+      'draft-practice': () => draftPractice(id),
       study,
       exercise: () => exercise('exercise'),
       check: () => exercise('check'),
@@ -708,6 +812,8 @@ async function render() {
     }
     if (page === 'words') bindWords();
     if (page === 'extra') bindBuilder();
+    if (page === 'drafts' && id) bindDraftReview(id);
+    if (page === 'draft-practice') bindDraftPractice(id);
   } catch {
     if (mine !== generation) return;
     main.inert = false;
