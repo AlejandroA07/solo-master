@@ -313,10 +313,29 @@ class ResearchVault {
   /** An {@code obsidian://} link that opens the brief in the Obsidian app. */
   String obsidianUri(String name) {
     requireNoteName(name);
+    return noteUri("Briefs", name);
+  }
+
+  Optional<String> sourceObsidianUri(String name) {
+    if (!isBriefName(name)) {
+      return Optional.empty();
+    }
+    try {
+      Path directory = readFolder("Sources");
+      return directory != null
+              && Files.isRegularFile(contained(directory, name), LinkOption.NOFOLLOW_LINKS)
+          ? Optional.of(noteUri("Sources", name))
+          : Optional.empty();
+    } catch (IOException e) {
+      return Optional.empty();
+    }
+  }
+
+  private String noteUri(String folder, String name) {
     return "obsidian://open?vault="
         + encode(vault.getFileName().toString())
         + "&file="
-        + encode(FOLDER + "/Briefs/" + name);
+        + encode(FOLDER + "/" + folder + "/" + name);
   }
 
   static String slug(String title) {

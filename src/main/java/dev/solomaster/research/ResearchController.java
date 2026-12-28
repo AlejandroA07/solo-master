@@ -3,6 +3,7 @@ package dev.solomaster.research;
 import dev.solomaster.learning.Drafts;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.LocalDate;
 import java.util.Arrays;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -250,6 +251,88 @@ class ResearchController {
         .addObject("discussionProblem", problem);
   }
 
+  @PostMapping("/briefs/{name}/verification")
+  ModelAndView verifyClaim(
+      @PathVariable String name,
+      @RequestParam String version,
+      @RequestParam String claim,
+      @RequestParam String source,
+      @RequestParam String location,
+      @RequestParam String finding,
+      @RequestParam String evidence,
+      @RequestParam String uncertainty) {
+    var entry =
+        new BriefVerification.Entry(claim, source, location, finding, evidence, uncertainty);
+    if (!ResearchVault.isBriefName(name) || !version.matches("[a-f0-9]{64}") || !entry.valid()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    String markdown =
+        vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    if (!version.equals(BriefService.sha256(markdown))) {
+      return verificationProblem(
+          name,
+          entry,
+          "The brief changed. Review the current version and try again.",
+          HttpStatus.CONFLICT);
+    }
+    String body = claimBody(markdown);
+    var review = new BriefReview(body);
+    if (!review.containsExcerpt(body, entry.selectedClaim())) {
+      return verificationProblem(
+          name, entry, "Copy a claim from the body of this brief.", HttpStatus.BAD_REQUEST);
+    }
+    String citation =
+        source.equals("original")
+            ? review.sourceUrl()
+            : vault
+                .sourceObsidianUri(name)
+                .map(uri -> ResearchVault.FOLDER + "/Sources/" + name)
+                .orElse(null);
+    if (citation == null) {
+      return verificationProblem(
+          name, entry, "The selected source is unavailable.", HttpStatus.BAD_REQUEST);
+    }
+    ResearchVault.EditResult saved;
+    try {
+      saved =
+          vault.updateBrief(
+              name,
+              version,
+              original -> BriefVerification.append(original, LocalDate.now(), entry, citation));
+    } catch (ResearchInputException e) {
+      return verificationProblem(name, entry, e.getMessage(), HttpStatus.CONFLICT);
+    } catch (UncheckedIOException e) {
+      return briefPage(name, markdown, null, HttpStatus.SERVICE_UNAVAILABLE)
+          .addObject("submittedCheck", entry)
+          .addObject("verificationProblem", "The verification could not be saved to the vault.");
+    }
+    return switch (saved) {
+      case MISSING -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      case CHANGED ->
+          verificationProblem(
+              name,
+              entry,
+              "The brief changed. Review the current version and try again.",
+              HttpStatus.CONFLICT);
+      case SAVED -> {
+        var redirect = new RedirectView("/research/briefs/" + name + "#verification", true);
+        redirect.setStatusCode(HttpStatus.SEE_OTHER);
+        yield new ModelAndView(redirect);
+      }
+    };
+  }
+
+  private ModelAndView verificationProblem(
+      String name, BriefVerification.Entry entry, String problem, HttpStatus status) {
+    return briefPage(name, null, status)
+        .addObject("submittedCheck", entry)
+        .addObject("verificationProblem", problem);
+  }
+
+  private static String claimBody(String markdown) {
+    return BriefVerification.view(BriefDiscussion.view(markdown).brief()).brief();
+  }
+
   @PostMapping("/briefs/{name}/draft")
   ModelAndView proposeExercise(
       @PathVariable String name, @RequestParam String version, @RequestParam String excerpt) {
@@ -261,7 +344,8 @@ class ResearchController {
     }
     String markdown =
         vault.readBrief(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-    var review = new BriefReview(markdown);
+    String body = claimBody(markdown);
+    var review = new BriefReview(body);
     var summary = review.summary(name);
     String claim = excerpt.replace("\r\n", "\n").strip();
     if (!version.equals(BriefService.sha256(markdown))
@@ -271,7 +355,7 @@ class ResearchController {
               name, "A current, reviewed brief is required to create a draft.", HttpStatus.CONFLICT)
           .addObject("draftExcerpt", excerpt);
     }
-    if (claim.isBlank() || !review.containsExcerpt(markdown, claim)) {
+    if (claim.isBlank() || !review.containsExcerpt(body, claim)) {
       return briefPage(
               name, "Copy a short excerpt from the body of this brief.", HttpStatus.BAD_REQUEST)
           .addObject("draftExcerpt", excerpt);
@@ -314,11 +398,20 @@ class ResearchController {
     ModelMap model = new ModelMap();
     var view = BriefDiscussion.view(markdown);
     model.put("name", name);
-    model.put("markdown", view.brief());
+    var verification = BriefVerification.view(view.brief());
+    var review = new BriefReview(markdown);
+    model.put("markdown", verification.brief());
     model.put("discussionHistory", view.discussion());
+    model.put("verificationHistory", verification.verification());
+    model.put("originalSource", review.sourceUrl());
+    model.put("savedSource", vault.sourceObsidianUri(name).orElse(null));
+    model.put("findings", BriefVerification.Finding.values());
+    model.put("maxClaim", BriefVerification.MAX_CLAIM);
+    model.put("maxLocation", BriefVerification.MAX_LOCATION);
+    model.put("maxNotes", BriefVerification.MAX_NOTES);
     model.put("maxQuestion", BriefDiscussion.MAX_QUESTION);
     model.put("obsidianUri", vault.obsidianUri(name));
-    model.put("review", new BriefReview(markdown).summary(name));
+    model.put("review", review.summary(name));
     model.put("decisions", Arrays.asList(BriefReview.Decision.values()));
     model.put("version", BriefService.sha256(markdown));
     model.put("problem", problem);

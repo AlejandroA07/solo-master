@@ -29,6 +29,7 @@ public class LearningController {
   private final Notes notes;
   private final Vocabulary vocabulary;
   private final Drafts drafts;
+  private final JavaActivity javaActivity;
 
   LearningController(
       JdbcClient db,
@@ -37,7 +38,9 @@ public class LearningController {
       @Value("${solomaster.learning.log:.scratch/language.md}") String log)
       throws IOException {
     this.course = Course.load();
-    practice = new Practice(db, course, Clock.system(ZoneId.of("Europe/Stockholm")));
+    var clock = Clock.system(ZoneId.of("Europe/Stockholm"));
+    practice = new Practice(db, course, clock);
+    javaActivity = new JavaActivity(db, clock);
     notes = new Notes(vault);
     vocabulary = new Vocabulary(db, log);
     this.drafts = drafts;
@@ -51,6 +54,40 @@ public class LearningController {
   @GetMapping("/skills")
   Practice.SkillMap skills() {
     return practice.skillMap();
+  }
+
+  @GetMapping("/sql-review")
+  List<Practice.ReviewSet> reviewSets() {
+    return practice.reviewSets();
+  }
+
+  @PostMapping("/sql-review")
+  @Transactional
+  List<Practice.ReviewSet> approveReviewSet(@RequestBody Practice.ReviewApproval approval) {
+    return practice.approveReviewSet(approval);
+  }
+
+  @GetMapping("/sql-review/{id}")
+  Practice.ReviewView reviewVariant(@PathVariable String id) {
+    return practice.reviewView(id);
+  }
+
+  @PostMapping("/sql-review/{id}")
+  @Transactional
+  Practice.Feedback answerReview(
+      @PathVariable String id, @RequestBody Practice.ReviewAnswer answer) {
+    return practice.reviewAnswer(id, answer);
+  }
+
+  @GetMapping("/java")
+  JavaActivity.View javaActivity() {
+    return javaActivity.view();
+  }
+
+  @PostMapping("/java")
+  @Transactional
+  JavaActivity.View reviewJava(@RequestBody JavaActivity.Review review) {
+    return javaActivity.review(review);
   }
 
   @GetMapping("/drafts")

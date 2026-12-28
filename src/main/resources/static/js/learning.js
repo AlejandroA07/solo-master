@@ -131,7 +131,7 @@ function routine() {
     )
     .join('')}</section>`;
 }
-function home(adaptive = false) {
+function home(adaptive = false, java = null) {
   const check = adaptive ? summary.plan.check : null;
   const practice = adaptive ? summary.plan.practice : null;
   const finished = day.percent === 100,
@@ -158,10 +158,15 @@ function home(adaptive = false) {
     <p>${check ? `Due ${date(check.due)}. Try a fresh check before opening practice.`
         : finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
     <div class="actions">
-      ${check ? button('Start independent check ' + icon('arrow'), link('review', check.lesson)) : ''}
+      ${check ? button('Start independent check ' + icon('arrow'), check.variant ? '#sql-review/' + escape(check.variant) : link('review', check.lesson)) : ''}
       ${button(action + ' ' + icon('arrow'), link(nextStage()), check ? 'soft' : 'primary')}
       ${button(icon('type') + ' Just type', link('typing'), 'ghost')}
     </div></div>${ring(day.percent)}</section>
+    ${adaptive && !check && summary.review ? `<section class="card">
+      <h2>SQL review due</h2><p>The prepared checks for this skill have been seen.</p>
+      ${button('Open SQL review sets', '#sql-reviews', 'soft')}</section>` : ''}
+    ${java?.due && java.due <= summary.today && java.checkPassed === null ? `<section class="card">
+      <h2>Java check due</h2>${button('Check loop boundaries', '#java', 'soft')}</section>` : ''}
     ${practice ? `<section class="card today-practice"><h2>Suggested practice</h2>
       <p>Revisit ${escape(practice.skill.toLowerCase())} after a missed answer on ${date(practice.missedOn)}.</p>
       ${button('Practise ' + escape(summary.days[practice.lesson].title.toLowerCase()), link('exercise', practice.lesson), 'soft')}
@@ -227,15 +232,17 @@ async function week() {
 
 async function skillMap(selected) {
   const { today, skills, labs } = await api('skills');
-  const cards = skills.map(({ skill, firstLesson, freshCheck, attempts }) => {
+  const cards = skills.map(({ skill, firstLesson, freshCheck, reviewVariant, attempts }) => {
     const due = skill.due && skill.due <= today;
     const schedule = skill.due
       ? `${due ? 'Review due since' : 'Next review'} ${date(skill.due)}.`
       : skill.successes === 3 ? '' : 'Start with a fresh check to schedule a review.';
     const recent = attempts.map((attempt) => {
-      const source = attempt.stage === 'check' ? 'Check' : 'Practice';
-      const help = attempt.stage !== 'check' ? '' : attempt.helped ? ' · Aided or repeated' : ' · Independent';
-      return `<li><a href="${link(attempt.stage, attempt.lesson)}">${escape(attempt.title)} · ${source}</a>
+      const variant = attempt.stage.startsWith('review-');
+      const source = attempt.stage === 'exercise' ? 'Practice' : 'Check';
+      const help = source === 'Practice' ? '' : attempt.helped ? ' · Aided or repeated' : ' · Independent';
+      const path = variant ? '#sql-review/' + escape(attempt.stage.slice('review-'.length)) : link(attempt.stage, attempt.lesson);
+      return `<li><a href="${path}">${escape(attempt.title)} · ${source}</a>
         <small>${date(attempt.day)} · ${escape(attempt.outcome)}${help}</small></li>`;
     }).join('');
     const action = freshCheck !== null && (!skill.due || due) && skill.successes < 3
@@ -245,7 +252,9 @@ async function skillMap(selected) {
       <strong>${skill.successes === 3 ? 'Mastered' : `${skill.successes} of 3 independent passes`}</strong></div>
       ${schedule ? `<p>${schedule}</p>` : ''}
       ${due && freshCheck === null ? '<p>All prepared checks for this skill have been seen.</p>' : ''}
-      <div class="actions">${action}</div>
+      <div class="actions">${action}
+        ${reviewVariant ? button('Start fresh SQL review', '#sql-review/' + escape(reviewVariant))
+          : due && freshCheck === null ? button('Open SQL review sets', '#sql-reviews', 'plain') : ''}</div>
       ${attempts.length
         ? `<details ${String(firstLesson) === selected ? 'open' : ''}><summary>View ${attempts.length} recorded attempt${attempts.length === 1 ? '' : 's'}</summary>
           <ul class="skill-attempts">${recent}</ul></details>`
@@ -261,6 +270,107 @@ async function skillMap(selected) {
     + `<div class="stack">${cards}<section class="card"><h2>Developer Labs</h2>
       <p>These are practice results from your saved queries.</p>${labRows}
       <div class="actions">${button('Resume lab', '/learning/labs', 'soft')}</div></section></div>`;
+}
+
+function sqlReviewPrompt(prompt) {
+  return `${dataTable(prompt.table, prompt.columns, prompt.rows)}
+    ${prompt.query ? '<pre><code>' + escape(prompt.query) + '</code></pre>' : ''}`;
+}
+
+async function sqlReviewSets() {
+  const sets = await api('sql-review');
+  const cards = sets.map(({ key, skill, scope, questions, approved, example, exampleAnswer, explanation }) =>
+    `<section class="card"><h2>${escape(skill)}</h2><p>${escape(scope)}</p>
+      <p>${questions} questions in this set. Today offers one at a time when this skill is due
+        and every prepared check for it has been seen.</p>
+      ${approved ? '<p><strong>Approved</strong></p>' : ''}
+      <details><summary>Review the rules and worked example</summary>
+        ${sqlReviewPrompt(example)}<p>${escape(example.question)}</p>
+        <p><strong>${escape(exampleAnswer)}</strong> · ${escape(explanation)}</p>
+        ${approved ? '' : `<div class="actions">
+          <button class="btn primary" type="button" data-approve-sql="${escape(key)}">Approve this set</button></div>`}
+      </details>
+      </section>`).join('');
+  return heading('SQL review sets', 'Review and approve the question formats before they enter your schedule.')
+    + `<div class="stack">${cards}${button('Back to Skills', '#skills', 'plain')}</div>`;
+}
+
+function sqlVariantView({ skill, prompt, result }) {
+  const content = result
+    ? `<h2>${result.correct ? 'Correct' : 'Needs practice'}</h2><p>${escape(result.explanation)}</p>`
+    : prompt
+      ? `${sqlReviewPrompt(prompt)}<form id="sql-variant"><fieldset>
+          <legend>${escape(prompt.question)}</legend>
+          ${prompt.options.map((option, index) => `<label class="choice">
+            <input type="radio" name="choice" value="${index}" required>${escape(option)}</label>`).join('')}
+          </fieldset><div class="actions"><button class="btn primary">Submit independent answer</button></div></form>`
+      : '<p>This question is not available. Check Today for the next due activity.</p>';
+  return heading('Fresh SQL review', skill)
+    + `<section class="card">${content}<div class="actions">${button('Back to Today', '#today', 'plain')}</div></section>`;
+}
+
+function bindSqlVariants(id) {
+  const form = $('#sql-variant');
+  if (!form) return;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    guard(event.submitter, async () => {
+      await api('sql-review/' + id, { answer: new FormData(form).get('choice') });
+      if (form.isConnected) await render();
+    });
+  };
+}
+
+function javaActivity(state) {
+  const { approved, practicePassed, due, checkPassed, question, feedback } = state;
+  const action = !approved ? 'approve' : !practicePassed ? 'practice' : !due ? 'schedule' : 'check';
+  const prompt = question
+    ? `<pre>${escape(question.code)}</pre><p>${escape(question.prompt)}</p>`
+    : '';
+  const choices = question && approved ? `<fieldset><legend>Choose the loop boundary</legend>
+    ${question.options.map((option, index) => `<label class="choice">
+      <input type="radio" name="choice" value="${index}" required>${escape(option)}</label>`).join('')}
+    </fieldset><label>Explain aloud or write your reasoning here
+      <textarea maxlength="1000" rows="2"></textarea></label>` : '';
+  const ticket = approved && !due ? `<p>Open
+    <code>tickets/003-loop-boundary.md</code> in the Job Desk checkout (<code>agentic-coding-practice</code>). Fix the loop and run all
+    four cases in the ticket before scheduling the independent check.</p>` : '';
+  const form = (label) => `<form id="java-review" data-action="${action}">${choices}
+    <div class="actions"><button class="btn primary">${label}</button></div></form>`;
+  let content;
+  if (!approved) {
+    content = `<h2>Review activity draft</h2>${prompt}
+      <p>The follow-up checks adjacent array elements using a fresh example two days after your Job Desk practice.</p>
+      ${form('Approve Java activity')}`;
+  } else if (!practicePassed) {
+    content = `<h2>Explain the boundary</h2>${prompt}${form('Check my answer')}${ticket}`;
+  } else if (!due) {
+    content = `<h2>Fix the Job Desk loop</h2>${ticket}${form('I ran all four cases. Schedule my check.')}`;
+  } else if (checkPassed !== null) {
+    content = `<h2>${checkPassed ? 'Independent check passed' : 'Boundary needs more practice'}</h2>`;
+  } else if (question) {
+    content = `<h2>Independent check</h2>${prompt}${form('Submit my answer')}`;
+  } else {
+    content = `<h2>Follow-up scheduled</h2><p>Return on ${date(due)} for a fresh question.</p>`;
+  }
+  return heading('Off-by-one errors', 'Trace a Java loop, fix its boundary and check your understanding later.')
+    + `<section class="card">${content}<p role="status">${feedback ? escape(feedback) : ''}</p></section>`;
+}
+
+function bindJavaActivity() {
+  const form = $('#java-review');
+  if (!form) return;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    guard(event.submitter, async () => {
+      const choice = new FormData(form).get('choice');
+      const state = await api('java', { action: form.dataset.action, choice: choice === null ? null : Number(choice) });
+      if (!form.isConnected) return;
+      main.innerHTML = javaActivity(state);
+      main.focus({ preventScroll: true });
+      bindJavaActivity();
+    });
+  };
 }
 
 const draftLabels = { draft: 'Needs review', approved: 'Approved practice', rejected: 'Rejected' };
@@ -771,19 +881,21 @@ async function render() {
   const mine = ++generation;
   if (modal.open) modal.close();
   const draftRoute = location.hash.match(/^#(drafts|draft-practice)(?:\/([1-9]\d{0,14}))?$/);
-  const [, page, id] = draftRoute || location.hash.match(
-    /^#(today|day|study|exercise|check|review|typing|lab-typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+  const sqlRoute = location.hash.match(/^#(sql-reviews|sql-review\/((?:reading|filtering)-v1-[1-6]))$/);
+  const [, route, id] = sqlRoute || draftRoute || location.hash.match(
+    /^#(today|day|study|exercise|check|review|typing|lab-typing|type|code|week|skills|java|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
+  const page = sqlRoute && id ? 'sql-review' : route;
   currentPage = page;
   main.inert = true;
   try {
-    const data = await api('session' + (id && !draftRoute ? '?lesson=' + id : ''));
+    const data = await api('session' + (id && !draftRoute && !sqlRoute ? '?lesson=' + id : ''));
     if (mine !== generation) return;
     setSession(data);
     const isTyping = ['typing', 'lab-typing', 'type', 'code', 'word'].includes(page);
-    const section = draftRoute ? 'drafts' : isTyping
+    const section = draftRoute ? 'drafts' : sqlRoute ? 'skills' : isTyping
       ? 'typing'
-      : ['week', 'skills', 'words', 'notes'].includes(page)
+      : ['week', 'skills', 'java', 'words', 'notes'].includes(page)
         ? page
         : 'today';
     document.querySelectorAll('nav a').forEach((a) => {
@@ -791,14 +903,17 @@ async function render() {
       else a.removeAttribute('aria-current');
     });
     document.title =
-      { typing: 'Typing', week: 'Course', skills: 'Skills', drafts: 'Drafts', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
+      { typing: 'Typing', week: 'Course', skills: 'Skills', java: 'Java', drafts: 'Drafts', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
         section
       ] + ' · Solo Master';
     const views = {
-      today: () => home(true),
+      today: async () => home(true, await api('java')),
       day: home,
       week,
       skills: () => skillMap(id),
+      java: async () => javaActivity(await api('java')),
+      'sql-reviews': sqlReviewSets,
+      'sql-review': async () => sqlVariantView(await api('sql-review/' + id)),
       drafts: () => exerciseDrafts(id),
       'draft-practice': () => draftPractice(id),
       study,
@@ -838,6 +953,16 @@ async function render() {
       $('#help').onclick = (e) => guard(e.currentTarget, () => answer(stage, true));
     }
     if (page === 'words') bindWords();
+    if (page === 'java') bindJavaActivity();
+    if (page === 'sql-review') bindSqlVariants(id);
+    if (page === 'sql-reviews') {
+      main.querySelectorAll('[data-approve-sql]').forEach((control) => {
+        control.onclick = () => guard(control, async () => {
+          await api('sql-review', { questionSet: control.dataset.approveSql });
+          if (control.isConnected) await render();
+        });
+      });
+    }
     if (page === 'extra') bindBuilder();
     if (page === 'drafts' && id) bindDraftReview(id);
     if (page === 'draft-practice') bindDraftPractice(id);

@@ -120,6 +120,26 @@ class ProgressTests {
   }
 
   @Test
+  void reviewVariantsAreDistinctAndUseThePreparedSkillBoundaries() {
+    for (var bank : SqlReview.Bank.values()) {
+      assertThat(course.lesson(bank.anchor).check().skill()).isEqualTo(bank.skill);
+      assertThat(bank.variants())
+          .extracting(
+              variant ->
+                  variant.task().prompt().query()
+                      + variant.task().prompt().question()
+                      + variant.task().prompt().table())
+          .doesNotHaveDuplicates();
+      for (var variant : bank.variants()) {
+        var task = variant.task();
+        assertThat(task.prompt().options()).hasSize(3).doesNotHaveDuplicates();
+        assertThat(task.validate(task.solution())).isEqualTo(task.solution());
+        assertThat(task.prompt().table()).isNotEqualTo(bank.example().prompt().table());
+      }
+    }
+  }
+
+  @Test
   void allPreparedActivitiesHaveValidResponsesAndFreshChecks() {
     assertThat(course.lessons()).hasSize(9);
     assertThat(course.lessons())

@@ -7,10 +7,20 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 /** Progress comes from distinct activities. Only a fresh first check can be evidence. */
-record Progress(Course course, LocalDate today, List<Attempt> history) {
+record Progress(
+    Course course, LocalDate today, List<Attempt> history, Set<String> approvedReviews) {
+  Progress(Course course, LocalDate today, List<Attempt> history) {
+    this(course, today, history, Set.of());
+  }
+
+  private static boolean isCheck(String stage) {
+    return stage.equals("check") || stage.startsWith(SqlReview.STAGE_PREFIX);
+  }
+
   record Attempt(
       int lesson,
       String stage,
@@ -29,11 +39,19 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
       int lesson, String title, String stage, LocalDate day, String outcome, boolean helped) {}
 
   record SkillDetail(
-      Skill skill, int firstLesson, Integer freshCheck, List<SkillActivity> attempts) {}
+      Skill skill,
+      int firstLesson,
+      Integer freshCheck,
+      String reviewVariant,
+      List<SkillActivity> attempts) {}
 
   record Typing(String name, int passages, int wpm, int mistakes) {}
 
-  record DueCheck(int lesson, String skill, LocalDate due) {}
+  record DueCheck(int lesson, String skill, LocalDate due, String variant) {
+    DueCheck(int lesson, String skill, LocalDate due) {
+      this(lesson, skill, due, null);
+    }
+  }
 
   record PracticeSuggestion(int lesson, String skill, LocalDate missedOn) {}
 
@@ -63,7 +81,11 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
   private Day day(int id) {
     var done =
         history.stream()
-            .filter(a -> a.lesson() == id && a.correct())
+            .filter(
+                a ->
+                    a.lesson() == id
+                        && a.correct()
+                        && !a.stage().startsWith(SqlReview.STAGE_PREFIX))
             .map(Attempt::stage)
             .distinct()
             .toList();
@@ -90,7 +112,7 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
       result.putIfAbsent(name, new Skill(name, 0, null));
     }
     for (var a : history) {
-      if (a.lesson() == 0 || !a.stage().equals("check") || a.helped()) continue;
+      if (a.lesson() == 0 || !isCheck(a.stage()) || a.helped()) continue;
       String name = course.lesson(a.lesson()).check().skill();
       var prior = result.get(name);
       if (!a.correct()) {
@@ -112,11 +134,11 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
               var attempts =
                   history.reversed().stream()
                       .filter(a -> a.lesson() > 0)
-                      .filter(a -> a.stage().equals("exercise") || a.stage().equals("check"))
+                      .filter(a -> a.stage().equals("exercise") || isCheck(a.stage()))
                       .filter(
                           a -> {
                             var lesson = course.lesson(a.lesson());
-                            return (a.stage().equals("check")
+                            return (isCheck(a.stage())
                                     ? lesson.check().skill()
                                     : lesson.exercise().skill())
                                 .equals(skill.name());
@@ -125,7 +147,9 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
                           a ->
                               new SkillActivity(
                                   a.lesson(),
-                                  course.lesson(a.lesson()).title(),
+                                  a.stage().startsWith(SqlReview.STAGE_PREFIX)
+                                      ? "Fresh SQL review"
+                                      : course.lesson(a.lesson()).title(),
                                   a.stage(),
                                   a.day(),
                                   a.answer().equals("help")
@@ -133,7 +157,12 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
                                       : a.correct() ? "Correct" : "Needs practice",
                                   a.helped()))
                       .toList();
-              return new SkillDetail(skill, checkLessons.getFirst(), freshCheck, attempts);
+              return new SkillDetail(
+                  skill,
+                  checkLessons.getFirst(),
+                  freshCheck,
+                  freshCheck == null ? availableVariant(skill) : null,
+                  attempts);
             })
         .toList();
   }
@@ -149,6 +178,19 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
     return lessons.stream().filter(id -> attempts(id, "check").isEmpty()).findFirst().orElse(null);
   }
 
+  String availableVariant(Skill skill) {
+    if (skill.due() == null || today.isBefore(skill.due())) return null;
+    var bank = SqlReview.Bank.forSkill(skill.name());
+    if (!approvedReviews.contains(bank.key) || freshCheck(skillLessons(skill.name())) != null) {
+      return null;
+    }
+    return bank.variants().stream()
+        .filter(variant -> attempts(bank.anchor, variant.stage()).isEmpty())
+        .map(SqlReview.Variant::id)
+        .findFirst()
+        .orElse(null);
+  }
+
   private DueCheck dueCheck(List<Skill> skills) {
     for (Skill skill :
         skills.stream()
@@ -158,6 +200,11 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
       Integer lesson = freshCheck(skillLessons(skill.name()));
       if (lesson != null) {
         return new DueCheck(lesson, skill.name(), skill.due());
+      }
+      String variant = availableVariant(skill);
+      if (variant != null) {
+        return new DueCheck(
+            SqlReview.Bank.forSkill(skill.name()).anchor, skill.name(), skill.due(), variant);
       }
     }
     return null;
@@ -174,7 +221,7 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
     for (Attempt attempt : history.reversed()) {
       if (attempt.lesson() == 0
           || attempt.day().isBefore(today.minusDays(6))
-          || !(attempt.stage().equals("exercise") || attempt.stage().equals("check"))) {
+          || !(attempt.stage().equals("exercise") || isCheck(attempt.stage()))) {
         continue;
       }
       String skill = course.lesson(attempt.lesson()).check().skill();
@@ -203,7 +250,10 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
       sum += days.get(i).percent();
       if (firstOpen > Course.DAYS && days.get(i).percent() < 90) firstOpen = i;
     }
-    var regular = history.stream().filter(a -> a.lesson() > 0).toList();
+    var regular =
+        history.stream()
+            .filter(a -> a.lesson() > 0 && !a.stage().startsWith(SqlReview.STAGE_PREFIX))
+            .toList();
     var last = regular.isEmpty() ? null : regular.getLast();
     int current = today.isBefore(course.start()) ? 0 : firstOpen;
     if (current != 0

@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
@@ -22,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class LearningTests {
   private static final JsonMapper json = JsonMapper.builder().build();
   @LocalServerPort int port;
+  @Autowired JdbcClient db;
   @TempDir static Path root;
   static Path log;
 
@@ -113,6 +116,124 @@ class LearningTests {
     }
     assertThat(status(post("/words", List.of(Map.of("id", "unknown", "approved", false)))))
         .isEqualTo(400);
+  }
+
+  @Test
+  void javaActivityRequiresApprovalAndKeepsTheDelayedCheckFresh() {
+    var initial = get("/java");
+    assertThat(initial.get("approved").asBoolean()).isFalse();
+    assertThat(initial.toString()).doesNotContain("attempts[i - 1]");
+    assertThat(status(post("/java", Map.of("action", "practice", "choice", 1)))).isEqualTo(400);
+    assertThat(
+            status(
+                post("/java", Map.of("action", "approve"))
+                    .header("Origin", "https://foreign.test")))
+        .isEqualTo(403);
+    assertThat(
+            status(
+                api()
+                    .post()
+                    .uri("/java")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(json.writeValueAsBytes(Map.of("action", "approve")))))
+        .isEqualTo(403);
+    assertThat(status(post("/java", Map.of("action", "approve")))).isEqualTo(200);
+    assertThat(status(post("/java", Map.of("action", "schedule")))).isEqualTo(400);
+    assertThat(status(post("/java", Map.of("action", "practice", "choice", 99)))).isEqualTo(400);
+    assertThat(
+            post("/java", Map.of("action", "practice", "choice", 0))
+                .retrieve()
+                .body(JsonNode.class)
+                .get("practicePassed")
+                .asBoolean())
+        .isFalse();
+    assertThat(status(post("/java", Map.of("action", "practice", "choice", 1)))).isEqualTo(200);
+    var scheduled = post("/java", Map.of("action", "schedule")).retrieve().body(JsonNode.class);
+    assertThat(scheduled.get("due").asString())
+        .isEqualTo(
+            java.time.LocalDate.now(java.time.ZoneId.of("Europe/Stockholm"))
+                .plusDays(2)
+                .toString());
+    assertThat(scheduled.get("question").isNull()).isTrue();
+    assertThat(status(post("/java", Map.of("action", "check", "choice", 2)))).isEqualTo(400);
+    db.sql("UPDATE learning_java_activity SET due = ?").param("2020-01-01").update();
+    var due = get("/java");
+    assertThat(due.at("/question/code").asString()).contains("attempts[i - 1]");
+    assertThat(due.get("feedback").isNull()).isTrue();
+    assertThat(status(post("/java", Map.of("action", "schedule")))).isEqualTo(200);
+    assertThat(get("/java").get("due").asString()).isEqualTo("2020-01-01");
+    assertThat(status(post("/java", Map.of("action", "check", "choice", 2)))).isEqualTo(200);
+    assertThat(get("/java").get("checkPassed").asBoolean()).isTrue();
+    assertThat(status(post("/java", Map.of("action", "check", "choice", 1)))).isEqualTo(400);
+  }
+
+  @Test
+  void reviewedSqlQuestionsEnterTheDueScheduleOnceAndKeepTheirOwnHistory() {
+    String bank = "filtering-v1";
+    String next = "/sql-review/" + bank + "-1";
+    String previously =
+        java.time.LocalDate.now(java.time.ZoneId.of("Europe/Stockholm")).minusDays(5).toString();
+    var approval = Map.of("questionSet", bank);
+    try {
+      assertThat(get("/sql-review").toString())
+          .contains("tool_loan")
+          .doesNotContain("deliveries", "solution");
+      assertThat(get(next).get("prompt").isNull()).isTrue();
+      assertThat(status(post("/sql-review", approval).header("Origin", "https://foreign.test")))
+          .isEqualTo(403);
+      assertThat(status(post("/sql-review", Map.of("questionSet", "filtering-v0")))).isEqualTo(400);
+      assertThat(status(post("/sql-review", approval))).isEqualTo(200);
+      assertThat(get(next).get("prompt").isNull()).isTrue();
+
+      for (int lesson : List.of(2, 3, 5, 7)) seedCheck(lesson, previously);
+      assertThat(get(next).get("prompt").isNull()).isTrue();
+      assertThat(get("/session").at("/summary/plan/check/lesson").asInt()).isEqualTo(8);
+
+      seedCheck(8, previously);
+      assertThat(get("/session").at("/summary/plan/check/variant").asString())
+          .isEqualTo(bank + "-1");
+      assertThat(get("/skills").at("/skills/1/reviewVariant").asString()).isEqualTo(bank + "-1");
+      assertThat(get(next).at("/prompt/table").asString()).isEqualTo("deliveries");
+      assertThat(get(next).toString()).doesNotContain("solution", "Apply boxes");
+      assertThat(get("/sql-review/" + bank + "-2").get("prompt").isNull()).isTrue();
+      assertThat(status(post(next, Map.of("answer", "help")))).isEqualTo(400);
+      assertThat(
+              status(
+                  post("/attempt", new Practice.Submission(2, "review-" + bank + "-1", "0", 0, 0))))
+          .isEqualTo(400);
+
+      assertThat(
+              post(next, Map.of("answer", "0"))
+                  .retrieve()
+                  .body(JsonNode.class)
+                  .get("correct")
+                  .asBoolean())
+          .isTrue();
+      assertThat(status(post(next, Map.of("answer", "1")))).isEqualTo(400);
+      assertThat(get(next).at("/result/correct").asBoolean()).isTrue();
+      var after = get("/session?lesson=2");
+      assertThat(after.at("/summary/skills/1/successes").asInt()).isEqualTo(2);
+      assertThat(after.at("/summary/days/2/percent").asInt()).isEqualTo(20);
+      assertThat(after.get("attempts").size()).isEqualTo(1);
+      assertThat(get("/skills").at("/skills/1/attempts/0/stage").asString())
+          .isEqualTo("review-" + bank + "-1");
+      assertThat(get("/sql-review/" + bank + "-2").get("prompt").isNull()).isTrue();
+    } finally {
+      db.sql("DELETE FROM learning_attempt WHERE lesson IN (2, 3, 5, 7, 8)").update();
+      db.sql("DELETE FROM learning_sql_review_approval WHERE question_set = ?")
+          .param(bank)
+          .update();
+    }
+  }
+
+  private void seedCheck(int lesson, String day) {
+    db.sql(
+            """
+        INSERT INTO learning_attempt(lesson, stage, day, answer, correct, helped)
+        VALUES(?, 'check', ?, ?, ?, ?)
+        """)
+        .params(lesson, day, lesson == 2 ? "0" : "help", lesson == 2, lesson != 2)
+        .update();
   }
 
   @Test
