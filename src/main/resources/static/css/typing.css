@@ -1,0 +1,347 @@
+main.wrap:has(.practice) {
+  padding: clamp(12px, 2.8vh, 30px) 0 0;
+  width: min(1120px, 91%);
+}
+.typeBar,
+.typeModes,
+.typeStats,
+.typeTopic,
+.guideBar,
+.guideBar .handSwitch,
+#typeActions:not([hidden]),
+#typeActions strong {
+  display: flex;
+  align-items: center;
+}
+.typeBar,
+.typeTopic,
+.guideBar {
+  justify-content: space-between;
+  gap: 12px;
+}
+.typeBar {
+  position: sticky;
+  top: 0;
+  background: var(--page);
+  z-index: 2;
+  padding: 6px 0;
+}
+.typeModes {
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border-radius: 12px;
+}
+.typeModes a {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 550;
+  padding: 6px 16px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+.typeModes a[aria-current],
+.typeModes a:hover {
+  background: var(--sky);
+  color: var(--blue);
+}
+.typeStats {
+  font-size: 13px;
+  color: var(--muted);
+  gap: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.typeStats b {
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 22px;
+  margin-right: 3px;
+  letter-spacing: -0.5px;
+}
+.typeStats #speed {
+  color: var(--blue);
+}
+#restart {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+#restart:hover {
+  background: var(--sky);
+  color: var(--blue);
+}
+.typeTopic {
+  margin: clamp(12px, 2.4vh, 30px) 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.typeTopic #topic {
+  font-size: inherit;
+  font-weight: inherit;
+  field-sizing: content;
+  color: var(--ink);
+  background: var(--page);
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0 6px 0 0;
+  border-radius: 3px;
+}
+.typeTopic small {
+  font-weight: 400;
+  text-align: right;
+}
+.practice {
+  position: relative;
+}
+.typeBar .visuallyHidden,
+.practice .visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  resize: none;
+  top: 0;
+  left: 0;
+}
+#target {
+  --lineHeight: 1.48em;
+  position: relative;
+  cursor: text;
+  user-select: none;
+  display: block;
+  margin: 0;
+  font:
+    500 clamp(20px, min(2.07vw, 3.05vh), 30px)/var(--lineHeight) ui-monospace,
+    'SFMono-Regular',
+    Menlo,
+    monospace;
+  color: #8498aa;
+  min-height: calc(var(--lineHeight) * 2);
+  max-height: calc(var(--lineHeight) * 7);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#target > span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+#target > span > span {
+  width: 1.08ch;
+  height: var(--lineHeight);
+  display: inline-block;
+  text-align: center;
+  vertical-align: top;
+  border-radius: 0.15em;
+  border: 1px solid var(--page);
+  line-height: calc(var(--lineHeight) - 2px);
+}
+#target .cursor {
+  box-shadow: inset 0 -3px var(--blue);
+  color: #eef6ff;
+  background: #243c56;
+}
+.practice:not(:focus-within) #target .cursor {
+  outline: 1px dashed var(--blue);
+}
+#target .right {
+  background: #10463e;
+  color: #59f5b5;
+}
+#target .wrong {
+  background: #ff857a;
+  color: #541212;
+  text-decoration: underline;
+}
+#target .fixed {
+  background: #ffe072;
+  color: #714000;
+}
+#target .wrong.cursor {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+#typed {
+  margin: clamp(12px, 2.4vh, 26px) 0 0;
+  height: 4px;
+}
+.guideBar {
+  margin: clamp(9px, 1.8vh, 18px) auto;
+  font-size: 14px;
+  color: var(--muted);
+}
+#hint {
+  color: var(--blue);
+  font-weight: 550;
+  white-space: pre-wrap;
+}
+.guideBar .handSwitch {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 9px;
+  margin: 0;
+}
+.handSwitch #showHands {
+  cursor: pointer;
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 14px;
+  background: #455467;
+  padding: 3px;
+}
+#showHands:before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+#showHands:checked {
+  background: var(--blue);
+}
+#showHands:checked:before {
+  transform: translateX(14px);
+  background: #0f2239;
+}
+#keyboard {
+  width: min(100%, 94vh, 916px);
+  margin: 0 auto;
+  display: block;
+  overflow: hidden;
+  user-select: none;
+}
+.key rect,
+.key .return {
+  fill: #121b24;
+  stroke: #405061;
+  stroke-width: 1;
+}
+.key text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: #b0c1d0;
+  font-size: 25px;
+  font-weight: 500;
+}
+.key .special,
+.key .secondary {
+  font-size: 15px;
+}
+.key .secondary {
+  fill: #8a9eb2;
+}
+.key path:not(.return) {
+  stroke: #7b8b9b;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.key.lit rect {
+  fill: #88c6ff;
+  stroke: #bee2ff;
+}
+.key.lit text {
+  font-weight: 700;
+  fill: #061d31;
+}
+.hands {
+  pointer-events: none;
+  stroke-linejoin: round;
+}
+.palm {
+  stroke: #a9bacd99;
+  stroke-width: 2;
+  fill: #9eb4cc2b;
+}
+.finger {
+  stroke: #53aaff;
+  stroke-width: 3;
+  fill: #419dff35;
+}
+.nails {
+  fill: none;
+  stroke: #c8def04d;
+  stroke-width: 1.4;
+}
+#typeActions:not([hidden]) {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+#typeActions strong {
+  color: var(--green);
+  gap: 6px;
+  margin-right: auto;
+}
+@media (max-height: 820px) {
+  #target {
+    max-height: calc(var(--lineHeight) * 6);
+  }
+  .typeTopic {
+    margin: 8px 0;
+  }
+}
+@media (max-height: 700px) {
+  #target {
+    max-height: calc(var(--lineHeight) * 5);
+  }
+  #keyboard {
+    width: min(100%, 84vh);
+  }
+}
+@media (max-width: 680px) {
+  .typeBar {
+    gap: 6px;
+  }
+  .typeModes a {
+    font-size: 13px;
+    padding: 6px 9px;
+  }
+  .typeStats {
+    gap: 12px;
+    font-size: 12px;
+  }
+  .typeStats b {
+    font-size: 17px;
+  }
+  .guideBar {
+    font-size: 12px;
+  }
+}
+@media (max-width: 540px) {
+  .typeBar {
+    flex-wrap: wrap-reverse;
+  }
+  .typeStats {
+    width: 100%;
+  }
+  .typeStats b {
+    font-size: 20px;
+  }
+  #restart {
+    margin-left: auto;
+  }
+  #target {
+    max-height: calc(var(--lineHeight) * 7);
+  }
+  .typeTopic {
+    font-size: 15px;
+  }
+  .typeTopic small {
+    font-size: 12px;
+  }
+}

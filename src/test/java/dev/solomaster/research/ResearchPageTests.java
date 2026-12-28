@@ -100,6 +100,8 @@ class ResearchPageTests {
 
     assertThat(response.getStatusCode().value()).isEqualTo(200);
     assertThat(response.getBody())
+        .contains("data-bs-theme=\"dark\"")
+        .contains("href=\"/#typing\"")
         .contains("data-testid=\"research-heading\"")
         .contains("name=\"link\"")
         .contains("name=\"text\"");

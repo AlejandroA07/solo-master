@@ -1,0 +1,943 @@
+{
+  "start": "2026-12-21",
+  "lessons": [
+    {
+      "title": "Read your first table",
+      "subtitle": "Learn how a database organises information. Find a record, then explain it in plain English.",
+      "recall": "A teammate asks which book is on loan. What information would you look for?",
+      "terms": {
+        "Database": "An organised collection of data that software can store and look up.",
+        "Table": "A collection of related facts arranged in rows and columns.",
+        "Record": "One entry in a table. We usually call it a row.",
+        "ID": "An identifier. In this example, it distinguishes one book from another."
+      },
+      "example": "In a library, a book title can appear more than once. We can use a book ID to point to a particular copy.",
+      "exercise": {
+        "prompt": {
+          "table": "books",
+          "columns": [
+            "id",
+            "title",
+            "state"
+          ],
+          "rows": [
+            [
+              "12",
+              "Dune",
+              "available"
+            ],
+            [
+              "15",
+              "Emma",
+              "loaned"
+            ],
+            [
+              "17",
+              "Dune",
+              "loaned"
+            ]
+          ],
+          "query": "",
+          "question": "Which copies are on loan?",
+          "options": [
+            "ID 12",
+            "ID 15",
+            "ID 17"
+          ],
+          "multiple": true
+        },
+        "solution": "1,2",
+        "hint": "Read down the state column. Check every row, including the second copy of Dune.",
+        "explanation": "Copies 15 and 17 both have the state loaned. Copy 12 shares a title with 17 but is available.",
+        "checklist": [
+          "Name the state you checked.",
+          "Identify both copies by ID."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "devices",
+          "columns": [
+            "id",
+            "device",
+            "owner"
+          ],
+          "rows": [
+            [
+              "33",
+              "phone",
+              "Nia"
+            ],
+            [
+              "40",
+              "tablet",
+              "Kai"
+            ],
+            [
+              "44",
+              "phone",
+              "Kai"
+            ]
+          ],
+          "query": "",
+          "question": "What does the row with ID 44 tell your teammate?",
+          "options": [
+            "Nia owns a phone.",
+            "Kai owns a phone.",
+            "Kai owns a tablet."
+          ],
+          "multiple": false
+        },
+        "solution": "1",
+        "hint": "Stay on the row that begins with 44.",
+        "explanation": "The row with ID 44 records a phone belonging to Kai. ID 40 refers to a different device.",
+        "checklist": [
+          "Mention the identifier.",
+          "Describe the device and its owner."
+        ],
+        "skill": "Reading tables"
+      },
+      "passage": "A table stores related records. I can use an ID to find one record.",
+      "code": "SELECT title FROM books;",
+      "extension": "Sketch a table for your own books. Give two copies the same title and explain how you would distinguish them.",
+      "source": "SQLBolt · SELECT queries",
+      "url": "https://sqlbolt.com/lesson/select_queries_introduction"
+    },
+    {
+      "title": "Rows and columns",
+      "subtitle": "Read a table of background jobs and explain what each row represents.",
+      "recall": "A job is a task that runs in the background. How would you find out whether yesterday’s import finished?",
+      "terms": {
+        "Database": "An organised store of data. A relational database groups related data into tables.",
+        "Table": "A set of records with the same named columns, such as jobs.",
+        "Row": "One record. Here it describes one run of a job.",
+        "Column": "A named field such as status. It describes the same property for each record.",
+        "Value": "One piece of data at the intersection of a row and a column."
+      },
+      "example": "In jobs, a row might read 14, import, failed. The column name is status. Its value for job 14 is failed.",
+      "exercise": {
+        "prompt": {
+          "table": "jobs",
+          "columns": [
+            "id",
+            "task",
+            "status"
+          ],
+          "rows": [
+            [
+              "21",
+              "export",
+              "completed"
+            ],
+            [
+              "22",
+              "import",
+              "failed"
+            ],
+            [
+              "23",
+              "backup",
+              "running"
+            ]
+          ],
+          "query": "",
+          "question": "What is the status of job 22?",
+          "options": [
+            "import",
+            "failed",
+            "running"
+          ],
+          "multiple": false
+        },
+        "solution": "1",
+        "hint": "Find 22 in the id column, then move across to status.",
+        "explanation": "Job 22 is the import. Its status is failed. The task column tells us what ran, while status tells us what happened.",
+        "checklist": [
+          "Identify the job by ID.",
+          "Name the column and its value."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "deliveries",
+          "columns": [
+            "id",
+            "city",
+            "status"
+          ],
+          "rows": [
+            [
+              "95",
+              "Lund",
+              "sent"
+            ],
+            [
+              "96",
+              "Umea",
+              "pending"
+            ],
+            [
+              "97",
+              "Lund",
+              "pending"
+            ]
+          ],
+          "query": "",
+          "question": "Which statement describes a column in this table?",
+          "options": [
+            "Delivery 95 is going to Lund.",
+            "Pending appears twice.",
+            "The city field stores a destination for each delivery."
+          ],
+          "multiple": false
+        },
+        "solution": "2",
+        "hint": "A column describes one property across records.",
+        "explanation": "Each row represents one delivery. The city column holds its destination. Lund is a value in that column.",
+        "checklist": [
+          "Say what a row represents.",
+          "Distinguish a column from one of its values."
+        ],
+        "skill": "Reading tables"
+      },
+      "passage": "Each row represents one job. The status column tells us what happened.",
+      "code": "SELECT id, status FROM jobs;",
+      "extension": "Design a job table with three rows. Include two jobs with the same name. Tell a colleague why the IDs matter.",
+      "source": "Harvard CS50 SQL · Querying",
+      "url": "https://cs50.harvard.edu/sql/notes/0/"
+    },
+    {
+      "title": "Which jobs failed?",
+      "subtitle": "Read a SQL query and predict which rows the database returns.",
+      "recall": "Which part of the table tells you what happened to each job?",
+      "terms": {
+        "Query": "A request for data. SQL stands for Structured Query Language.",
+        "SELECT": "Names the columns you want in the result.",
+        "FROM": "Names the table to read.",
+        "WHERE": "Keeps rows for which a condition is true.",
+        "Condition": "A test such as status = 'failed'. Text values go inside single quotes."
+      },
+      "example": "Read FROM to identify the source, WHERE to decide which rows qualify and SELECT to see which fields are returned. The original table stays the same.",
+      "exercise": {
+        "prompt": {
+          "table": "jobs",
+          "columns": [
+            "id",
+            "task",
+            "status"
+          ],
+          "rows": [
+            [
+              "31",
+              "import",
+              "failed"
+            ],
+            [
+              "32",
+              "export",
+              "completed"
+            ],
+            [
+              "33",
+              "backup",
+              "failed"
+            ],
+            [
+              "34",
+              "sync",
+              "running"
+            ]
+          ],
+          "query": "SELECT id FROM jobs WHERE status = 'failed';",
+          "question": "Which IDs will the query return?",
+          "options": [
+            "ID 31",
+            "ID 32",
+            "ID 33",
+            "ID 34"
+          ],
+          "multiple": true
+        },
+        "solution": "0,2",
+        "hint": "Compare each status with the quoted word. A job that is still running has not failed.",
+        "explanation": "The filter keeps jobs 31 and 33. The query returns only their IDs. Job 32 completed and job 34 is still running.",
+        "checklist": [
+          "State the condition.",
+          "Name the two matching IDs."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "tickets",
+          "columns": [
+            "id",
+            "team",
+            "state"
+          ],
+          "rows": [
+            [
+              "41",
+              "web",
+              "open"
+            ],
+            [
+              "42",
+              "data",
+              "closed"
+            ],
+            [
+              "43",
+              "data",
+              "open"
+            ],
+            [
+              "44",
+              "web",
+              "open"
+            ]
+          ],
+          "query": "SELECT id FROM tickets WHERE state = 'open';",
+          "question": "Which ticket IDs belong in the result?",
+          "options": [
+            "ID 41",
+            "ID 42",
+            "ID 43",
+            "ID 44"
+          ],
+          "multiple": true
+        },
+        "solution": "0,2,3",
+        "hint": "The team column is irrelevant to this condition.",
+        "explanation": "Tickets 41, 43 and 44 are open. Ticket 42 is closed, so it is excluded even though it shares a team with 43.",
+        "checklist": [
+          "Name the field being tested.",
+          "Explain why ticket 42 is absent."
+        ],
+        "skill": "Filtering rows"
+      },
+      "passage": "This query returns only failed jobs. Other queries can use different conditions.",
+      "code": "SELECT id FROM jobs WHERE status = 'failed';",
+      "extension": "Write a second query that returns task names for running jobs. Predict the result before checking your syntax in SQLBolt.",
+      "source": "SQLBolt · Conditions",
+      "url": "https://sqlbolt.com/lesson/select_queries_with_constraints"
+    },
+    {
+      "title": "Change the filter",
+      "subtitle": "Modify a query for a teammate who wants completed jobs and their task names.",
+      "recall": "If you change WHERE but keep SELECT, what part of the result can change?",
+      "terms": {
+        "Filter": "A condition that limits which rows are returned.",
+        "Result set": "The rows and columns a query produces.",
+        "Projection": "Choosing which columns to show. In SQL this is the list after SELECT."
+      },
+      "example": "SELECT id, task FROM jobs WHERE status = 'failed' returns two fields per match. To keep the fields and change the matches, edit the condition.",
+      "exercise": {
+        "prompt": {
+          "table": "jobs",
+          "columns": [
+            "id",
+            "task",
+            "status"
+          ],
+          "rows": [
+            [
+              "50",
+              "backup",
+              "completed"
+            ],
+            [
+              "51",
+              "upload",
+              "failed"
+            ],
+            [
+              "52",
+              "sync",
+              "completed"
+            ]
+          ],
+          "query": "SELECT id, task FROM jobs WHERE status = 'failed';",
+          "question": "Choose a replacement that returns both fields for completed jobs.",
+          "options": [
+            "SELECT id FROM jobs WHERE status = 'completed';",
+            "SELECT id, task FROM jobs WHERE status = 'completed';",
+            "SELECT id, task FROM jobs;"
+          ],
+          "multiple": false
+        },
+        "solution": "1",
+        "hint": "Keep both field names and replace only the quoted text.",
+        "explanation": "The second query keeps id and task. It returns 50 with backup and 52 with sync. Omitting WHERE would also include the failed upload.",
+        "checklist": [
+          "Keep both requested columns.",
+          "Explain which rows now match."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "files",
+          "columns": [
+            "id",
+            "name",
+            "state"
+          ],
+          "rows": [
+            [
+              "71",
+              "report",
+              "ready"
+            ],
+            [
+              "72",
+              "notes",
+              "queued"
+            ],
+            [
+              "73",
+              "data",
+              "ready"
+            ]
+          ],
+          "query": "SELECT id, name FROM files WHERE state = 'ready';",
+          "question": "Which result would you describe to a colleague?",
+          "options": [
+            "71 report and 73 data",
+            "71 ready and 73 ready",
+            "72 notes"
+          ],
+          "multiple": false
+        },
+        "solution": "0",
+        "hint": "Look separately at the columns after SELECT and at the condition after WHERE.",
+        "explanation": "The result has id and name for files 71 and 73. The state decides which files qualify even though it is absent from the returned columns.",
+        "checklist": [
+          "Say which two fields appear.",
+          "Explain why file 72 is missing."
+        ],
+        "skill": "Filtering rows"
+      },
+      "passage": "I changed the condition to include completed jobs and kept both columns.",
+      "code": "SELECT id, task FROM jobs WHERE status = 'completed';",
+      "extension": "Change the filter to a status that never occurs. Explain how an empty result differs from a syntax error. Check a text condition in SQLBolt.",
+      "source": "SQLBolt · Text conditions",
+      "url": "https://sqlbolt.com/lesson/select_queries_with_constraints_pt_2"
+    },
+    {
+      "title": "From jobs to orders",
+      "subtitle": "Use the same SQL ideas to answer a customer support question.",
+      "recall": "Does an order ID identify a row, a column or a value? Explain the difference.",
+      "terms": {
+        "Entity": "The thing a record describes, such as an order.",
+        "Field": "A named item of information. Here, total is a field on an order.",
+        "Match": "A row that satisfies the condition."
+      },
+      "example": "Two orders can share a customer or a total. Use the order ID when you need to refer to one particular purchase.",
+      "exercise": {
+        "prompt": {
+          "table": "orders",
+          "columns": [
+            "id",
+            "customer",
+            "status"
+          ],
+          "rows": [
+            [
+              "61",
+              "Mira",
+              "shipped"
+            ],
+            [
+              "62",
+              "Jo",
+              "pending"
+            ],
+            [
+              "63",
+              "Mira",
+              "pending"
+            ]
+          ],
+          "query": "SELECT id FROM orders WHERE status = 'pending';",
+          "question": "Support wants the IDs of all pending orders. Which qualify?",
+          "options": [
+            "ID 61",
+            "ID 62",
+            "ID 63"
+          ],
+          "multiple": true
+        },
+        "solution": "1,2",
+        "hint": "Check the status for each order regardless of the customer.",
+        "explanation": "Orders 62 and 63 are pending. Order 61 belongs to Mira too, but has already shipped.",
+        "checklist": [
+          "Explain why customer names are insufficient.",
+          "Identify the field used to filter."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "payments",
+          "columns": [
+            "id",
+            "order_id",
+            "amount"
+          ],
+          "rows": [
+            [
+              "80",
+              "501",
+              "125"
+            ],
+            [
+              "81",
+              "502",
+              "80"
+            ],
+            [
+              "82",
+              "501",
+              "30"
+            ]
+          ],
+          "query": "",
+          "question": "How would you explain the value 30 to a teammate?",
+          "options": [
+            "It is the ID of an order.",
+            "It is the amount of payment 82 for order 501.",
+            "It is the number of payments."
+          ],
+          "multiple": false
+        },
+        "solution": "1",
+        "hint": "Trace the last value back to the column header.",
+        "explanation": "Each row represents one payment. In row 82, the amount is 30 and the related order is 501. One order can have several payments.",
+        "checklist": [
+          "Name the record and the column.",
+          "Distinguish payment ID from order ID."
+        ],
+        "skill": "Reading tables"
+      },
+      "passage": "Two orders can belong to the same customer and have different statuses.",
+      "code": "SELECT id FROM orders WHERE status = 'pending';",
+      "extension": "Write a summary of pending orders for support. Explain which field they need to identify an order without exposing unrelated customer details.",
+      "source": "Harvard CS50 SQL · Querying",
+      "url": "https://cs50.harvard.edu/sql/notes/0/"
+    },
+    {
+      "title": "Debug a query",
+      "subtitle": "Find out why a report includes every record and explain the fix.",
+      "recall": "Which SQL clause limits the number of returned columns? Which one tests rows?",
+      "terms": {
+        "Bug": "A difference between expected and actual behaviour.",
+        "Clause": "A part of a SQL statement that has a specific job, such as WHERE.",
+        "Reproduce": "Make the same issue happen again using known inputs."
+      },
+      "example": "A valid SQL query can answer the wrong question. Compare the expected rows with the actual result and find the smallest case that shows the difference.",
+      "exercise": {
+        "prompt": {
+          "table": "orders",
+          "columns": [
+            "id",
+            "state"
+          ],
+          "rows": [
+            [
+              "91",
+              "returned"
+            ],
+            [
+              "92",
+              "shipped"
+            ],
+            [
+              "93",
+              "shipped"
+            ]
+          ],
+          "query": "SELECT id FROM orders;",
+          "question": "The report should show only returns. What is the smallest fix?",
+          "options": [
+            "Add WHERE state = 'returned' before the semicolon.",
+            "Add state to SELECT.",
+            "Replace id with state."
+          ],
+          "multiple": false
+        },
+        "solution": "0",
+        "hint": "Choosing different columns does not remove any rows.",
+        "explanation": "The query has no condition. Adding WHERE state = 'returned' keeps only order 91. Changing SELECT alone would still give three rows.",
+        "checklist": [
+          "Contrast the expected and actual rows.",
+          "Explain the missing clause."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "alerts",
+          "columns": [
+            "id",
+            "level"
+          ],
+          "rows": [
+            [
+              "11",
+              "info"
+            ],
+            [
+              "12",
+              "warning"
+            ],
+            [
+              "13",
+              "info"
+            ]
+          ],
+          "query": "SELECT id FROM alerts WHERE level = 'error';",
+          "question": "The query runs successfully. What should the service receive?",
+          "options": [
+            "All three IDs",
+            "Only ID 12",
+            "An empty result set"
+          ],
+          "multiple": false
+        },
+        "solution": "2",
+        "hint": "Read the exact level in each record. Do not equate warning with error.",
+        "explanation": "No row has the level error. An empty result is a valid answer. A failed query would report an execution error instead.",
+        "checklist": [
+          "Describe the observed levels.",
+          "Distinguish no matches from a failed query."
+        ],
+        "skill": "Filtering rows"
+      },
+      "passage": "I reproduced the bug. The query returned every order because the filter was missing.",
+      "code": "SELECT id FROM orders WHERE state = 'returned';",
+      "extension": "Search for SQLite SELECT WHERE. Find the clause in the official reference and design a two-row example that would catch the original mistake.",
+      "source": "SQLite · SELECT reference",
+      "url": "https://www.sqlite.org/lang_select.html"
+    },
+    {
+      "title": "Explain a decision",
+      "subtitle": "Choose what a teammate needs to see and review a coding agent’s suggestion.",
+      "recall": "What would you ask a teammate before deciding which fields to include in a report?",
+      "terms": {
+        "Requirement": "A clear description of what the result must do.",
+        "Counterexample": "One case that proves a claim is wrong.",
+        "Acceptance check": "A specific result that demonstrates a requirement has been met."
+      },
+      "example": "An agent proposes a query. State the expected output first. Test a row that should be included and another that must be excluded.",
+      "exercise": {
+        "prompt": {
+          "table": "tasks",
+          "columns": [
+            "id",
+            "owner",
+            "state"
+          ],
+          "rows": [
+            [
+              "21",
+              "Eva",
+              "open"
+            ],
+            [
+              "22",
+              "Eva",
+              "closed"
+            ],
+            [
+              "23",
+              "Sam",
+              "open"
+            ]
+          ],
+          "query": "SELECT owner FROM tasks WHERE owner = 'Eva';",
+          "question": "The request was for open task IDs. Which replacement meets it?",
+          "options": [
+            "SELECT id FROM tasks WHERE owner = 'Eva';",
+            "SELECT owner FROM tasks WHERE state = 'open';",
+            "SELECT id FROM tasks WHERE state = 'open';"
+          ],
+          "multiple": false
+        },
+        "solution": "2",
+        "hint": "Check the field after SELECT and the field in the condition independently.",
+        "explanation": "The third query returns IDs 21 and 23. The proposed query would include a closed task and omit Sam’s open task. It also returns names instead of IDs.",
+        "checklist": [
+          "Name a counterexample.",
+          "Check the selected field as well as the condition."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "builds",
+          "columns": [
+            "id",
+            "branch",
+            "result"
+          ],
+          "rows": [
+            [
+              "10",
+              "main",
+              "failed"
+            ],
+            [
+              "11",
+              "main",
+              "passed"
+            ],
+            [
+              "12",
+              "docs",
+              "passed"
+            ]
+          ],
+          "query": "SELECT branch FROM builds WHERE result = 'passed';",
+          "question": "How many rows and columns should the result contain?",
+          "options": [
+            "Two rows, one column",
+            "One row, two columns",
+            "Three rows, one column"
+          ],
+          "multiple": false
+        },
+        "solution": "0",
+        "hint": "Count the matching builds. Then count the names after SELECT.",
+        "explanation": "Builds 11 and 12 passed. Each contributes one row with just the branch column. The result values are main and docs.",
+        "checklist": [
+          "Count matching records.",
+          "Name the returned column."
+        ],
+        "skill": "Reading tables"
+      },
+      "passage": "I checked the proposed query against a matching row and a counterexample.",
+      "code": "SELECT id FROM tasks WHERE state = 'open';",
+      "extension": "Write an agent prompt with the table, expected output and one excluded ID. Check the reply yourself. Then explore how to make the output order predictable.",
+      "source": "SQLBolt · Sorting",
+      "url": "https://sqlbolt.com/lesson/filtering_sorting_query_results"
+    },
+    {
+      "title": "The weekly check",
+      "subtitle": "Bring the week together on unfamiliar records and explain your reasoning.",
+      "recall": "Try the quick check first, without notes. What must you know to predict a result?",
+      "terms": {
+        "Recall": "Bringing an idea to mind without seeing the answer.",
+        "Evidence": "An observation that supports a conclusion.",
+        "Verification": "Checking a claim against a reliable example or source."
+      },
+      "example": "For a clear handover, name the source, the condition and the returned fields. Explain one example that does not match.",
+      "exercise": {
+        "prompt": {
+          "table": "shipments",
+          "columns": [
+            "id",
+            "port",
+            "state"
+          ],
+          "rows": [
+            [
+              "19",
+              "Malmo",
+              "held"
+            ],
+            [
+              "20",
+              "Oslo",
+              "sent"
+            ],
+            [
+              "21",
+              "Oslo",
+              "held"
+            ],
+            [
+              "22",
+              "Riga",
+              "sent"
+            ]
+          ],
+          "query": "SELECT id FROM shipments WHERE state = 'sent';",
+          "question": "Change the condition to state = 'held'. Which IDs will appear?",
+          "options": [
+            "ID 19",
+            "ID 20",
+            "ID 21",
+            "ID 22"
+          ],
+          "multiple": true
+        },
+        "solution": "0,2",
+        "hint": "Ignore the city and look for the new state.",
+        "explanation": "Shipments 19 and 21 are held. Changing the condition replaces the two sent shipments without changing the selected column.",
+        "checklist": [
+          "Explain the effect of the new value.",
+          "Identify one excluded record."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "runs",
+          "columns": [
+            "id",
+            "project",
+            "outcome"
+          ],
+          "rows": [
+            [
+              "81",
+              "north",
+              "pass"
+            ],
+            [
+              "82",
+              "south",
+              "fail"
+            ],
+            [
+              "83",
+              "east",
+              "fail"
+            ],
+            [
+              "84",
+              "west",
+              "pass"
+            ]
+          ],
+          "query": "SELECT project FROM runs WHERE outcome = 'fail';",
+          "question": "Predict the returned values and explain why the other projects are missing.",
+          "options": [
+            "82 and 83",
+            "north and west",
+            "south and east"
+          ],
+          "multiple": false
+        },
+        "solution": "2",
+        "hint": "Use the outcome to choose rows and the selected column to choose values.",
+        "explanation": "Only runs 82 and 83 failed. SELECT asks for project, so the result contains south and east. The other two passed.",
+        "checklist": [
+          "Name the two matching projects.",
+          "Explain why the IDs are not returned."
+        ],
+        "skill": "Filtering rows"
+      },
+      "passage": "I can predict the result, explain my reasoning and check it with a new example.",
+      "code": "SELECT project FROM runs WHERE outcome = 'fail';",
+      "extension": "Try the SQLBolt review. Save a note about one word you still hesitate over and one skill you can now demonstrate without help.",
+      "source": "SQLBolt · Review",
+      "url": "https://sqlbolt.com/lesson/select_queries_review"
+    },
+    {
+      "title": "One more example",
+      "subtitle": "Revisit the difference between selecting fields and filtering records.",
+      "recall": "Can a column affect a result without appearing in it?",
+      "terms": {
+        "Reference": "A value that points to another record.",
+        "Key": "A column or group of columns that identifies a record uniquely.",
+        "Relationship": "A connection between records, such as an invoice belonging to a customer."
+      },
+      "example": "An invoice can hold a customer ID. You can filter invoices using this ID without displaying the ID in the result.",
+      "exercise": {
+        "prompt": {
+          "table": "invoices",
+          "columns": [
+            "id",
+            "customer_id",
+            "total"
+          ],
+          "rows": [
+            [
+              "50",
+              "7",
+              "125"
+            ],
+            [
+              "51",
+              "8",
+              "300"
+            ],
+            [
+              "52",
+              "7",
+              "310"
+            ]
+          ],
+          "query": "SELECT id FROM invoices WHERE customer_id = 7;",
+          "question": "Which invoice IDs belong to customer 7?",
+          "options": [
+            "ID 50",
+            "ID 51",
+            "ID 52"
+          ],
+          "multiple": true
+        },
+        "solution": "0,2",
+        "hint": "The customer ID is in the second column.",
+        "explanation": "Invoices 50 and 52 both refer to customer 7. The query selects their invoice IDs.",
+        "checklist": [
+          "Distinguish the two IDs.",
+          "Name the condition."
+        ],
+        "skill": "Reading tables"
+      },
+      "check": {
+        "prompt": {
+          "table": "loans",
+          "columns": [
+            "id",
+            "reader_id",
+            "book"
+          ],
+          "rows": [
+            [
+              "301",
+              "5",
+              "Dune"
+            ],
+            [
+              "302",
+              "6",
+              "Emma"
+            ],
+            [
+              "303",
+              "5",
+              "Hamlet"
+            ]
+          ],
+          "query": "SELECT book FROM loans WHERE reader_id = 5;",
+          "question": "What does the result contain?",
+          "options": [
+            "301 and 303",
+            "Dune and Hamlet",
+            "Emma"
+          ],
+          "multiple": false
+        },
+        "solution": "1",
+        "hint": "The first word after SELECT names the field to display.",
+        "explanation": "The two loans for reader 5 refer to Dune and Hamlet. The result shows just those titles.",
+        "checklist": [
+          "Identify the selected column.",
+          "Explain which reader is excluded."
+        ],
+        "skill": "Filtering rows"
+      },
+      "passage": "The query uses the customer ID to find related invoices.",
+      "code": "SELECT id FROM invoices WHERE customer_id = 7;",
+      "extension": "Sketch a customers table. Explain how you could look up a customer's name using the ID on an invoice. Read about relationships in CS50 SQL.",
+      "source": "Harvard CS50 SQL · Relating",
+      "url": "https://cs50.harvard.edu/sql/weeks/1/"
+    }
+  ]
+}
