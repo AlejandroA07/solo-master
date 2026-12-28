@@ -183,7 +183,8 @@ async function week() {
     <section class="card"><h2>Typing practice</h2><p>First completed attempt per passage, including the warm-up.</p>
     ${summary.typing.map((t) => `<div class="row skill"><strong>${escape(t.name)}</strong><small>${t.passages ? t.wpm + ' wpm · ' + t.mistakes + ' slips' : 'No passages yet'}</small></div>`).join('')}</section></div>
     <div class="stack"><section class="card"><h2>Independent checks</h2><p>One fresh answer and two later successes without help. Copying earns practice credit only.</p>
-    ${skills.map((s) => `<div class="row skill"><strong>${escape(s.name)}</strong><small>${s.successes === 3 ? 'Mastered' : s.successes + ' / 3'}</small></div>${s.due ? '<p>Review from ' + date(s.due) + '</p>' : ''}`).join('')}</section>
+    ${skills.map((s) => `<div class="row skill"><strong>${escape(s.name)}</strong><small>${s.successes === 3 ? 'Mastered' : s.successes + ' / 3'}</small></div>${s.due ? '<p>Review from ' + date(s.due) + '</p>' : ''}`).join('')}
+    <div class="actions">${button('Open skill map', '#skills', 'soft')}</div></section>
     <section class="card"><h2>Week in review</h2><p>${days.slice(1, 8).filter((d) => d.percent === 100).length} of 7 sessions finished. ${gaps.length ? 'Revisit ' + escape(gaps.join(' and ').toLowerCase()) + '.' : 'Missed days are never scored as mistakes.'}</p>
     <p>${review ? 'Next review · ' + escape(review) : 'Monday’s follow-up is ready offline.'}</p>
     ${summary.missed ? '<p>Days away · ' + summary.missed + '. Your daily goal stays at ten minutes.</p>' : ''}
@@ -210,6 +211,43 @@ async function week() {
     ${button('Notes for next week ' + icon('arrow'), '#notes', 'plain')}</section>
     <section class="card"><div class="kicker">Pilot course</div><p>Prepared English practice. Cross-check the examples with the linked references. New material remains a draft until reviewed.</p></section></div></div>`
   );
+}
+
+async function skillMap(selected) {
+  const { today, skills, labs } = await api('skills');
+  const cards = skills.map(({ skill, firstLesson, freshCheck, attempts }) => {
+    const due = skill.due && skill.due <= today;
+    const schedule = skill.due
+      ? `${due ? 'Review due since' : 'Next review'} ${date(skill.due)}.`
+      : skill.successes === 3 ? '' : 'Start with a fresh check to schedule a review.';
+    const recent = attempts.map((attempt) => {
+      const source = attempt.stage === 'check' ? 'Check' : 'Practice';
+      const help = attempt.stage !== 'check' ? '' : attempt.helped ? ' · Aided or repeated' : ' · Independent';
+      return `<li><a href="${link(attempt.stage, attempt.lesson)}">${escape(attempt.title)} · ${source}</a>
+        <small>${date(attempt.day)} · ${escape(attempt.outcome)}${help}</small></li>`;
+    }).join('');
+    const action = freshCheck !== null && (!skill.due || due) && skill.successes < 3
+      ? button(due ? 'Open due check' : 'Try a fresh check', link('check', freshCheck), 'soft')
+      : button('Open practice', link('exercise', firstLesson), 'soft');
+    return `<section class="card"><div class="row"><h2>${escape(skill.name)}</h2>
+      <strong>${skill.successes === 3 ? 'Mastered' : `${skill.successes} of 3 independent passes`}</strong></div>
+      ${schedule ? `<p>${schedule}</p>` : ''}
+      ${due && freshCheck === null ? '<p>All prepared checks for this skill have been seen.</p>' : ''}
+      <div class="actions">${action}</div>
+      ${attempts.length
+        ? `<details ${String(firstLesson) === selected ? 'open' : ''}><summary>View ${attempts.length} recorded attempt${attempts.length === 1 ? '' : 's'}</summary>
+          <ul class="skill-attempts">${recent}</ul></details>`
+        : '<p>No SQL attempts recorded here yet.</p>'}</section>`;
+  }).join('');
+  const checkpoints = { alert: 'Single alert', report: 'Morning report' };
+  const labRows = Object.entries(checkpoints).map(([key, title]) => {
+    const lab = labs.find((entry) => entry.checkpoint === key);
+    const status = lab?.completed ? 'Passed' : lab ? 'Checked' : 'Not checked';
+    return `<div class="row skill"><a href="/learning/labs#${key}">${title}</a><small>${status}</small></div>`;
+  }).join('');
+  return heading('SQL skill map', 'Your SQL practice, independent reviews and lab results.')
+    + `<div class="stack">${cards}<section class="card"><h2>Developer Labs</h2>
+      <p>These are practice results from your saved queries.</p>${labRows}</section></div>`;
 }
 
 function frame(title, content) {
@@ -608,7 +646,7 @@ async function render() {
   const mine = ++generation;
   if (modal.open) modal.close();
   const [, page, id] = location.hash.match(
-    /^#(today|day|study|exercise|check|typing|type|code|week|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+    /^#(today|day|study|exercise|check|typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
   currentPage = page;
   main.inert = true;
@@ -619,7 +657,7 @@ async function render() {
     const isTyping = ['typing', 'type', 'code', 'word'].includes(page);
     const section = isTyping
       ? 'typing'
-      : ['week', 'words', 'notes'].includes(page)
+      : ['week', 'skills', 'words', 'notes'].includes(page)
         ? page
         : 'today';
     document.querySelectorAll('nav a').forEach((a) => {
@@ -627,13 +665,14 @@ async function render() {
       else a.removeAttribute('aria-current');
     });
     document.title =
-      { typing: 'Typing', week: 'Course', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
+      { typing: 'Typing', week: 'Course', skills: 'Skills', words: 'Vocabulary', notes: 'Notes', today: 'Today' }[
         section
       ] + ' · Solo Master';
     const views = {
       today: home,
       day: home,
       week,
+      skills: () => skillMap(id),
       study,
       exercise: () => exercise('exercise'),
       check: () => exercise('check'),

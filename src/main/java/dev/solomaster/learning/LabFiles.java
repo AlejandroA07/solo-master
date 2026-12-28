@@ -51,6 +51,19 @@ final class LabFiles {
     return complete;
   }
 
+  byte[] savedSolution(LabChecks.Checkpoint checkpoint) throws IOException {
+    if (!ensureDirectory(false)) {
+      return null;
+    }
+    Path solution = file(checkpoint.filename());
+    if (!regularFile(solution)) {
+      return null;
+    }
+    try (var input = Files.newInputStream(solution, NOFOLLOW_LINKS)) {
+      return input.readNBytes(LabChecks.MAX_QUERY + 1);
+    }
+  }
+
   synchronized void prepare() throws IOException {
     ensureDirectory(true);
     for (String name : FILENAMES) {

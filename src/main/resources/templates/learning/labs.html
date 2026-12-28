@@ -52,6 +52,19 @@
                     </ul>
                 </div>
                 <p class="labs-deliverable">Save your query in <code data-solution-name>alert.sql</code>.</p>
+                <div class="actions">
+                    <button type="button" class="btn primary" id="check-lab" disabled>Check solution</button>
+                </div>
+                <section id="lab-check-result" class="labs-check-result" aria-label="Solution check results" hidden>
+                    <p id="lab-check-status" class="labs-status" role="status"></p>
+                    <p id="lab-check-version" class="labs-footnote" hidden></p>
+                    <ul id="lab-check-scenarios"></ul>
+                </section>
+                <details id="lab-query-hint" class="labs-help">
+                    <summary>Query hint</summary>
+                    <p data-hint="alert">Which attempt number tells you the current state of <code>sync_catalog</code>?</p>
+                    <p data-hint="report" hidden>Find each job’s latest attempt before deciding which jobs still need attention.</p>
+                </details>
             </div>
             <p class="labs-footnote">Each row in <code>job_runs</code> represents one attempt. Attempt numbers start at 1 for each job and increase on each retry.</p>
 
@@ -117,6 +130,9 @@ sqlite3 -readonly jobs.db</code></pre>
 .mode column
 .read explore.sql
 .read alert.sql</code></pre>
+                <p>To check a saved solution from the Solo Master checkout, run:</p>
+                <pre><code id="lab-check-command">node scripts/check-lab.mjs alert</code></pre>
+                <button type="button" class="btn" data-copy="check-command">Copy check command</button>
             </details>
             <noscript><p>Enable JavaScript to choose an assignment and prepare the local practice files.</p></noscript>
         </section>

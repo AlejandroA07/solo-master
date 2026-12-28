@@ -4,20 +4,29 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.file.Path;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 
 /** Lab files are for the single local learner, behind the existing Learning request filters. */
 @Controller
 public class LabsController {
   private static final String FILES = "/learning/api/labs/overnight-jobs/files";
+  private static final String CHECK = "/learning/api/labs/overnight-jobs/check/{checkpoint}";
   private final LabFiles files;
+  private final LabChecks checks;
 
-  LabsController(@Value("${solomaster.learning.labs-path}") String root) {
+  LabsController(
+      @Value("${solomaster.learning.labs-path}") String root,
+      @Value("${solomaster.learning.checker-python}") String python,
+      JdbcClient db) {
     files = new LabFiles(Path.of(root));
+    checks = new LabChecks(files, new LabCheckerWorker(python), db);
   }
 
   @GetMapping("/learning/labs")
@@ -40,6 +49,31 @@ public class LabsController {
     }
     files.prepare();
     return ResponseEntity.ok(files.location());
+  }
+
+  @GetMapping(CHECK)
+  ResponseEntity<LabChecks.Check> lastCheck(@PathVariable String checkpoint) {
+    var result = checks.last(LabChecks.Checkpoint.fromKey(checkpoint));
+    return result == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(result);
+  }
+
+  @PostMapping(CHECK)
+  ResponseEntity<LabChecks.Check> check(
+      @PathVariable String checkpoint, HttpServletRequest request) {
+    if (request.getQueryString() != null || request.getContentLengthLong() != 0) {
+      return ResponseEntity.badRequest().build();
+    }
+    return ResponseEntity.ok(checks.run(LabChecks.Checkpoint.fromKey(checkpoint)));
+  }
+
+  @ExceptionHandler(IllegalArgumentException.class)
+  ResponseEntity<String> invalidCheckpoint() {
+    return ResponseEntity.badRequest().body("Choose Single alert or Morning report.");
+  }
+
+  @ExceptionHandler(DataAccessException.class)
+  ResponseEntity<String> checkUnavailable() {
+    return ResponseEntity.status(503).body("Lab check storage is unavailable.");
   }
 
   @ExceptionHandler(IOException.class)

@@ -10,6 +10,9 @@ Open **Today** for a ten-minute English lesson about databases. Start with a war
 
 The existing Research and Inbox pages remain available. Java and Spring Boot are the longer-term focus.
 
+Open **Skills** to see your SQL attempts, independent passes and next review dates.
+Developer Labs results appear there as practice results.
+
 ## Research inbox
 
 Set `SOLOMASTER_VAULT_PATH` to your Obsidian vault. Save articles with Obsidian Web Clipper directly under
@@ -44,7 +47,16 @@ The first database week starts Monday 21 December 2026 in Stockholm. A warm-up a
 
 ## Developer Labs
 
-Open **Labs** and choose **Single alert** or **Morning report**. Select **Get practice files**, open `jobs.db` in DBeaver or Terminal, and inspect `job_runs`. Save your query in the file shown for that assignment. **Help me get started** has connection steps and copyable Terminal commands. This pilot uses manual checks in your own tools.
+Open **Labs** and choose **Single alert** or **Morning report**. Select **Get practice files**, open `jobs.db` in DBeaver or Terminal, and inspect `job_runs`. Save your query in the file shown for that assignment. **Help me get started** has connection steps and copyable Terminal commands.
+
+On macOS, select **Check solution** to compare the saved query against four fictional mornings.
+Open **Inspect rows** to compare expected and returned rows for a failed scenario. From the
+repository root, `node scripts/check-lab.mjs alert` and `node scripts/check-lab.mjs report` use the
+same checker and saved results. Set `SOLOMASTER_PORT` when the running app uses a different port.
+
+The checker needs Python 3.11 or later with an SQLite build that supports a hard heap limit and
+the native macOS sandbox. Set `SOLOMASTER_LABS_PYTHON` to an absolute Python path if the checker
+doesn't find a suitable interpreter. Manual practice in DBeaver or Terminal works independently.
 
 After investigating, use **Write a handover** to summarise the latest attempts for Support.
 Write your own update before opening the example. **Save to Notes** stores your handover in
@@ -54,7 +66,9 @@ The default lab folder is `.scratch/labs/overnight-jobs/`. Set `SOLOMASTER_LABS_
 
 ## Backup and recovery
 
-The local SQLite file contains practice history, correction decisions and the Research queue. Use Python 3 to copy a trusted database to a new private file. The script checks integrity and refuses to replace an existing file. Preserve your vault and the private language log separately.
+The local SQLite file contains practice history, lab check results, correction decisions and the
+Research queue. Use Python 3 to copy a trusted database to a new private file. The script checks
+integrity and refuses to replace an existing file. Preserve your vault and the private language log separately.
 
 ```bash
 python3 scripts/snapshot.py solo-master.db /path/to/private/backup.db
