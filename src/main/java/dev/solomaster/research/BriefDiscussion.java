@@ -6,8 +6,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Asks the Research model about one brief and saves the exchange in its vault note. */
@@ -16,11 +14,7 @@ final class BriefDiscussion {
   private static final int MAX_REPLY = 8000;
   private static final int MAX_BRIEF_CONTEXT = 24_000;
   private static final int MAX_HISTORY_CONTEXT = 8000;
-  private static final Pattern FRONT_MATTER =
-      Pattern.compile("\\A---\\r?\\n.*?\\r?\\n---(?:\\r?\\n|\\z)", Pattern.DOTALL);
-  private static final Pattern HEADINGS_AND_FENCES =
-      Pattern.compile(
-          "^((?:#{1,2} |[ \\t]{0,3}(?:`{3,}|~{3,}))[^\\r\\n]*)(?:\\r?\\n|\\z)", Pattern.MULTILINE);
+  private static final String HEADING = "## Discussion";
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final String SYSTEM =
       """
@@ -42,8 +36,6 @@ final class BriefDiscussion {
   record Turn(Status status, String answer) {}
 
   record View(String brief, String discussion) {}
-
-  private record Section(int start, int content, int end) {}
 
   private final ResearchVault vault;
   private final ModelClient model;
@@ -82,18 +74,17 @@ final class BriefDiscussion {
   }
 
   static View view(String markdown) {
-    Section section = section(markdown);
+    var section = BriefSection.find(markdown, HEADING);
     if (section == null) {
       return new View(markdown, "");
     }
     return new View(
-        markdown.substring(0, section.start()) + markdown.substring(section.end()),
-        markdown.substring(section.content(), section.end()).strip());
+        section.without(markdown), markdown.substring(section.content(), section.end()).strip());
   }
 
   private static ModelClient.ModelPrompt prompt(String markdown, String question) {
     View view = view(markdown);
-    String body = FRONT_MATTER.matcher(view.brief()).replaceFirst("").strip();
+    String body = BriefSection.body(BriefVerification.view(view.brief()).brief());
     String brief = body.substring(0, Math.min(body.length(), MAX_BRIEF_CONTEXT));
     String recent =
         view.discussion().substring(Math.max(0, view.discussion().length() - MAX_HISTORY_CONTEXT));
@@ -105,7 +96,6 @@ final class BriefDiscussion {
 
   private static String append(
       String markdown, String date, String question, ModelClient.ModelReply reply) {
-    Section section = section(markdown);
     String line = markdown.contains("\r\n") ? "\r\n" : "\n";
     String entry =
         String.join(
@@ -114,70 +104,14 @@ final class BriefDiscussion {
             "### " + date,
             "",
             "**Question**",
-            quote(question, line),
+            BriefSection.quote(question, line),
             "",
             "**Answer**",
-            quote(reply.text().strip(), line),
+            BriefSection.quote(reply.text().strip(), line),
             "",
-            quote("Research model " + reply.provider() + " / " + reply.model(), line),
+            BriefSection.quote("Research model " + reply.provider() + " / " + reply.model(), line),
             "",
             "");
-    if (section == null) {
-      return markdown
-          + (markdown.endsWith(line) ? line : line + line)
-          + "## Discussion"
-          + line
-          + entry;
-    }
-    return markdown.substring(0, section.end()) + entry + markdown.substring(section.end());
-  }
-
-  private static String quote(String text, String separator) {
-    return text.lines()
-        .map(
-            line ->
-                line.isBlank()
-                    ? ">"
-                    : "> "
-                        + line.stripTrailing()
-                            .replace("\\", "\\\\")
-                            .replace("[", "\\[")
-                            .replace("`", "\\`")
-                            .replace("<", "\\<"))
-        .collect(Collectors.joining(separator));
-  }
-
-  private static Section section(String markdown) {
-    var lines = HEADINGS_AND_FENCES.matcher(markdown);
-    var front = FRONT_MATTER.matcher(markdown);
-    if (front.find()) {
-      lines.region(front.end(), markdown.length());
-    }
-    int start = -1;
-    int content = -1;
-    String fence = "";
-    while (lines.find()) {
-      String line = lines.group(1).strip();
-      if (line.startsWith("```") || line.startsWith("~~~")) {
-        if (fence.isEmpty()) {
-          int end = 0;
-          while (end < line.length() && line.charAt(end) == line.charAt(0)) {
-            end++;
-          }
-          fence = line.substring(0, end);
-        } else if (line.startsWith(fence) && line.chars().allMatch(ch -> ch == line.charAt(0))) {
-          fence = "";
-        }
-      } else if (fence.isEmpty()) {
-        if (start >= 0) {
-          return new Section(start, content, lines.start());
-        }
-        if (line.equals("## Discussion")) {
-          start = lines.start();
-          content = lines.end();
-        }
-      }
-    }
-    return start < 0 ? null : new Section(start, content, markdown.length());
+    return BriefSection.append(markdown, HEADING, entry, line);
   }
 }

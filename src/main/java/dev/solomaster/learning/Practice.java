@@ -2,8 +2,10 @@ package dev.solomaster.learning;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 record Practice(JdbcClient db, Course course, Clock clock) {
@@ -22,7 +24,87 @@ record Practice(JdbcClient db, Course course, Clock clock) {
                         rs.getInt("seconds"),
                         rs.getInt("mistakes")))
             .list();
-    return new Progress(course, LocalDate.now(clock), history);
+    return new Progress(course, LocalDate.now(clock), history, approvedReviewSets());
+  }
+
+  private Set<String> approvedReviewSets() {
+    return Set.copyOf(
+        db.sql("SELECT question_set FROM learning_sql_review_approval").query(String.class).list());
+  }
+
+  record ReviewSet(
+      String key,
+      String skill,
+      String scope,
+      int questions,
+      boolean approved,
+      Course.Prompt example,
+      String exampleAnswer,
+      String explanation) {}
+
+  record ReviewApproval(String questionSet) {}
+
+  record ReviewAnswer(String answer) {}
+
+  record ReviewView(String skill, Course.Prompt prompt, Feedback result) {}
+
+  List<ReviewSet> reviewSets() {
+    var approved = approvedReviewSets();
+    return Arrays.stream(SqlReview.Bank.values())
+        .map(
+            bank -> {
+              var example = bank.example();
+              return new ReviewSet(
+                  bank.key,
+                  bank.skill,
+                  bank.scope,
+                  bank.variants().size(),
+                  approved.contains(bank.key),
+                  example.prompt(),
+                  example.prompt().options().get(Integer.parseInt(example.solution())),
+                  example.explanation());
+            })
+        .toList();
+  }
+
+  List<ReviewSet> approveReviewSet(ReviewApproval approval) {
+    var bank = SqlReview.Bank.fromKey(approval.questionSet());
+    db.sql("INSERT OR IGNORE INTO learning_sql_review_approval(question_set) VALUES(?)")
+        .param(bank.key)
+        .update();
+    return reviewSets();
+  }
+
+  ReviewView reviewView(String id) {
+    var variant = SqlReview.Variant.find(id);
+    var p = progress();
+    var previous = p.attempts(variant.bank().anchor, variant.stage());
+    var result = previous.isEmpty() ? null : reviewResult(variant, previous.getFirst().correct());
+    return new ReviewView(
+        variant.bank().skill,
+        result == null && available(p, variant) ? variant.task().prompt() : null,
+        result);
+  }
+
+  Feedback reviewAnswer(String id, ReviewAnswer input) {
+    var variant = SqlReview.Variant.find(id);
+    var p = progress();
+    if (input.answer() == null || input.answer().length() != 1 || !available(p, variant)) {
+      throw new IllegalArgumentException();
+    }
+    boolean correct = variant.task().solution().equals(variant.task().validate(input.answer()));
+    save(variant.bank().anchor, variant.stage(), p.today(), input.answer(), correct, false, 0, 0);
+    return reviewResult(variant, correct);
+  }
+
+  private static boolean available(Progress progress, SqlReview.Variant variant) {
+    return progress.skills().stream()
+        .filter(skill -> skill.name().equals(variant.bank().skill))
+        .anyMatch(skill -> variant.id().equals(progress.availableVariant(skill)));
+  }
+
+  private static Feedback reviewResult(SqlReview.Variant variant, boolean correct) {
+    return new Feedback(correct, false, variant.task().explanation(), List.of());
   }
 
   record Session(
@@ -79,7 +161,9 @@ record Practice(JdbcClient db, Course course, Clock clock) {
         l.extension(),
         l.source(),
         l.url(),
-        p.history().stream().filter(a -> a.lesson() == id).toList());
+        p.history().stream()
+            .filter(a -> a.lesson() == id && !a.stage().startsWith(SqlReview.STAGE_PREFIX))
+            .toList());
   }
 
   record Submission(Integer lesson, String stage, String answer, int seconds, int mistakes) {}
@@ -123,21 +207,25 @@ record Practice(JdbcClient db, Course course, Clock clock) {
       }
       default -> throw new IllegalArgumentException();
     }
+    save(id, stage, p.today(), answer, correct, helped, input.seconds(), input.mistakes());
+    return new Feedback(correct, helped, explanation, checklist);
+  }
+
+  private void save(
+      int lesson,
+      String stage,
+      LocalDate day,
+      String answer,
+      boolean correct,
+      boolean helped,
+      int seconds,
+      int mistakes) {
     db.sql(
             """
       INSERT INTO learning_attempt(lesson,stage,day,answer,correct,helped,seconds,mistakes)
       VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(lesson,stage,answer) DO NOTHING
       """)
-        .params(
-            id,
-            stage,
-            p.today().toString(),
-            answer,
-            correct,
-            helped,
-            input.seconds(),
-            input.mistakes())
+        .params(lesson, stage, day.toString(), answer, correct, helped, seconds, mistakes)
         .update();
-    return new Feedback(correct, helped, explanation, checklist);
   }
 }

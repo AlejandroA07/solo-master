@@ -13,6 +13,7 @@ final class BriefReview {
   private static final Pattern STATUS = property("status");
   private static final Pattern TRIAGE = property("triage");
   private static final Pattern TITLE = property("title");
+  private static final Pattern SOURCE_URL = property("source_url");
 
   enum Decision {
     UNREVIEWED("Unreviewed"),
@@ -64,6 +65,13 @@ final class BriefReview {
 
   Summary summary(String name) {
     return new Summary(name, title.isBlank() ? name : title, decision, decision != null);
+  }
+
+  String sourceUrl() {
+    var source = singleProperty(header, SOURCE_URL);
+    if (source == null) return null;
+    String url = title(source.group(1).strip());
+    return ResearchIntake.isWebUrl(url) ? url : null;
   }
 
   boolean containsExcerpt(String markdown, String excerpt) {

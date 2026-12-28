@@ -8,6 +8,8 @@
         <div>
             <a class="btn btn-outline-primary" th:href="${obsidianUri}"
                data-testid="open-in-obsidian">Open in Obsidian</a>
+            <a class="btn btn-outline-secondary" href="#verification"
+               th:if="${originalSource != null or savedSource != null}">Verify a claim</a>
             <a class="btn btn-outline-secondary" th:href="@{/research/briefs}">All briefs</a>
         </div>
     </div>
@@ -37,6 +39,58 @@
         </form>
     </details>
     <pre class="brief" data-testid="brief-markdown" th:text="${markdown}">Brief</pre>
+    <section id="verification" class="mt-4" aria-labelledby="verification-heading">
+        <h2 id="verification-heading" class="h4">Claim verification</h2>
+        <p class="alert alert-warning" role="alert" th:if="${verificationProblem}"
+           th:text="${verificationProblem}">Verification problem</p>
+        <pre class="brief" data-testid="verification-history" th:unless="${#strings.isEmpty(verificationHistory)}"
+             th:text="${verificationHistory}">Saved verification</pre>
+        <p th:if="${originalSource == null and savedSource == null}" class="form-text">
+            No source link or saved copy is available for this brief.
+        </p>
+        <details th:if="${originalSource != null or savedSource != null}"
+                 th:attr="open=${submittedCheck != null ? 'open' : null}">
+            <summary>Check a claim against its source</summary>
+            <div class="d-flex flex-wrap gap-2 my-2">
+                <a class="btn btn-outline-secondary" th:if="${originalSource}" th:href="${originalSource}"
+                   target="_blank" rel="noopener noreferrer">Open original source</a>
+                <a class="btn btn-outline-secondary" th:if="${savedSource}" th:href="${savedSource}">
+                    Open source copy in Obsidian</a>
+            </div>
+            <form method="post" th:action="@{/research/briefs/{name}/verification(name=${name})}">
+                <input type="hidden" name="version" th:value="${version}">
+                <label for="claim" class="form-label">Claim to check</label>
+                <textarea class="form-control mb-2" id="claim" name="claim" rows="2"
+                          th:attr="maxlength=${maxClaim}" th:text="${submittedCheck?.claim}"
+                          placeholder="Copy a short claim from the brief." required></textarea>
+                <label for="verification-source" class="form-label">Source reviewed</label>
+                <select class="form-select mb-2" id="verification-source" name="source">
+                    <option value="original" th:if="${originalSource}"
+                            th:selected="${submittedCheck?.source == 'original'}">Original source</option>
+                    <option value="copy" th:if="${savedSource}"
+                            th:selected="${submittedCheck?.source == 'copy'}">Saved copy</option>
+                </select>
+                <label for="source-location" class="form-label">Location in the source</label>
+                <input id="source-location" class="form-control mb-2" name="location"
+                       th:attr="maxlength=${maxLocation}" th:value="${submittedCheck?.location}"
+                       placeholder="Section, page, or timestamp" required>
+                <label for="finding" class="form-label">Finding</label>
+                <select class="form-select mb-2" id="finding" name="finding" required>
+                    <option value="">Choose a finding</option>
+                    <option th:each="option : ${findings}" th:value="${option.key()}"
+                            th:selected="${submittedCheck?.finding == option.key()}"
+                            th:text="${option.label()}">Finding</option>
+                </select>
+                <label for="evidence" class="form-label">What does the source show?</label>
+                <textarea class="form-control mb-2" id="evidence" name="evidence" rows="3"
+                          th:attr="maxlength=${maxNotes}" th:text="${submittedCheck?.evidence}" required></textarea>
+                <label for="uncertainty" class="form-label">What is still uncertain?</label>
+                <textarea class="form-control mb-2" id="uncertainty" name="uncertainty" rows="2"
+                          th:attr="maxlength=${maxNotes}" th:text="${submittedCheck?.uncertainty}" required></textarea>
+                <button type="submit" class="btn btn-primary">Save verification</button>
+            </form>
+        </details>
+    </section>
     <section id="discussion" class="mt-4" aria-labelledby="discussion-heading">
         <h2 id="discussion-heading" class="h4">Discussion</h2>
         <pre class="brief" data-testid="discussion-history" th:unless="${#strings.isEmpty(discussionHistory)}"

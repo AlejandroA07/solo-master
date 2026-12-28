@@ -154,6 +154,87 @@ class BriefDiscussionTests {
     assertThat(Files.readString(file)).isEqualTo(edited);
   }
 
+  @Test
+  void recordsAClaimWithSourceEvidenceAndUncertaintyWithoutUsingTheModel() throws IOException {
+    Path file = writeBrief();
+    String original = Files.readString(file);
+    String version = BriefService.sha256(original);
+    String claim = "The latest retry determines current status.";
+    assertThat(getBrief())
+        .contains("Open original source", "https://example.test/retry", "noopener noreferrer");
+
+    var saved = verify(version, claim, "original", null);
+    assertThat(saved.status()).isEqualTo(303);
+    assertThat(saved.location()).endsWith("#verification");
+    assertThat(model.calls.get()).isZero();
+    String checked = Files.readString(file);
+    assertThat(checked)
+        .startsWith(original)
+        .contains(
+            "## Claim verification",
+            "Partly supported",
+            "> " + claim,
+            "> https://example.test/retry",
+            "> Report, section 2",
+            "> Overnight recovery only.",
+            "> Does this apply during the day?");
+    assertThat(getBrief())
+        .contains(
+            "verification-history", "Overnight recovery only.", "Does this apply during the day?")
+        .doesNotContain("<script>quoted evidence</script>");
+    assertThat(verify(version, claim, "original", null).status()).isEqualTo(409);
+    assertThat(Files.readString(file)).isEqualTo(checked);
+
+    assertThat(ask(BriefService.sha256(checked), FIRST, null).status()).isEqualTo(303);
+    assertThat(model.prompt.get().user())
+        .contains(claim)
+        .doesNotContain("Overnight recovery only.", "Does this apply during the day?");
+    assertThat(getBrief()).contains("discussion-history", "verification-history");
+  }
+
+  @Test
+  void refusesForeignUnknownAndUnsafeClaimsAndAllowsARealSavedCopy() throws IOException {
+    Path file = writeBrief();
+    String original = Files.readString(file);
+    String version = BriefService.sha256(original);
+    String claim = "The latest retry determines current status.";
+    assertThat(verify(version, claim, "original", "https://foreign.example").status())
+        .isEqualTo(403);
+    assertThat(verify(version, "Invented claim", "original", null).status()).isEqualTo(400);
+    assertThat(
+            verify(version, "z".repeat(BriefVerification.MAX_CLAIM + 1), "original", null).status())
+        .isEqualTo(400);
+    assertThat(verify(version, claim, "copy", null).status()).isEqualTo(400);
+    assertThat(Files.readString(file)).isEqualTo(original);
+
+    String unsafe = original.replace("https://example.test/retry", "javascript:alert(1)");
+    Files.writeString(file, unsafe);
+    assertThat(getBrief()).doesNotContain("Open original source", "href=\"javascript:");
+    assertThat(verify(BriefService.sha256(unsafe), claim, "original", null).status())
+        .isEqualTo(400);
+    Path sources = Files.createDirectories(vault.resolve("SoloMaster/Research/Sources"));
+    Files.createSymbolicLink(sources.resolve(NAME), file);
+    assertThat(getBrief()).doesNotContain("Open source copy in Obsidian");
+    Files.delete(sources.resolve(NAME));
+    Files.writeString(sources.resolve(NAME), "Original source text.");
+    assertThat(getBrief()).contains("Open source copy in Obsidian");
+    assertThat(verify(BriefService.sha256(unsafe), claim, "copy", null).status()).isEqualTo(303);
+    assertThat(Files.readString(file)).contains("> SoloMaster/Research/Sources/" + NAME);
+    Files.delete(sources.resolve(NAME));
+  }
+
+  private Result verify(String version, String claim, String source, String origin) {
+    var form = new LinkedMultiValueMap<String, String>();
+    form.add("version", version);
+    form.add("claim", claim);
+    form.add("source", source);
+    form.add("location", "Report, section 2");
+    form.add("finding", "partly");
+    form.add("evidence", "Overnight recovery only.\n<script>quoted evidence</script>");
+    form.add("uncertainty", "Does this apply during the day?");
+    return submitForm("verification", form, origin);
+  }
+
   private static Path writeBrief() throws IOException {
     Path folder = Files.createDirectories(vault.resolve("SoloMaster/Research/Briefs"));
     return Files.writeString(
@@ -162,6 +243,7 @@ class BriefDiscussionTests {
         ---
         title: "Retry notes"
         private_metadata: excluded from model context
+        source_url: "https://example.test/retry"
         status: reviewed
         triage: [keep]
         ---
@@ -183,9 +265,14 @@ class BriefDiscussionTests {
     var form = new LinkedMultiValueMap<String, String>();
     form.add("version", version);
     form.add("question", question);
+    return submitForm("discussion", form, origin);
+  }
+
+  private Result submitForm(
+      String action, LinkedMultiValueMap<String, String> form, String origin) {
     return client()
         .post()
-        .uri("/research/briefs/{name}/discussion", NAME)
+        .uri("/research/briefs/{name}/{action}", NAME, action)
         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
         .headers(
             headers -> {

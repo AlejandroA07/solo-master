@@ -8,13 +8,19 @@ Instead of rewarding content consumption, it asks the learner to explain, write,
 
 Open **Today** for a ten-minute English lesson about databases. Start with a warm-up, then practise for seven sessions with worked examples, feedback and typing. **Course** shows progress, independent checks and a prepared follow-up. **Go further** lets you change a query on sample data. The learning pilot works without a model key.
 
-The existing Research and Inbox pages remain available. Java and Spring Boot are the longer-term focus.
+Open **Java** to review and approve the first activity on off-by-one errors. Explain a loop
+boundary, fix the candidate from `tickets/003-loop-boundary.md` in the Job Desk checkout, and
+schedule a new independent question for two days later.
 
 Open **Skills** to see your SQL attempts, independent passes and next review dates.
 Developer Labs results appear there as practice results.
 
 **Today** puts an available due independent check first and can suggest a practice exercise
 from an unresolved mistake in the last seven days.
+
+If a skill is due and you have seen all its prepared checks, open **SQL review sets** from
+**Skills**. Review the worked example and approve a set of six fresh questions for that skill.
+Today offers an approved question when it is due. Each question accepts one independent answer.
 
 ## Research inbox
 
@@ -47,6 +53,10 @@ The approved exercise is available from **Drafts**, with a link back to its sour
 Use **Discussion** on a brief to ask about a claim or trade-off. The configured Research model
 receives the brief, recent discussion, and your question. Solo Master saves the dated reply and
 its model details in the same Obsidian brief, where later questions can build on it.
+
+Use **Verify a claim** to open the original source or its saved Obsidian copy. Copy a claim
+from the brief and record the location, what the source shows and what is still uncertain.
+The dated verification stays in the same Obsidian brief.
 
 ## Using the pilot
 
