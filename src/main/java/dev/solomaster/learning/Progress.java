@@ -2,6 +2,8 @@ package dev.solomaster.learning;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +33,12 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
 
   record Typing(String name, int passages, int wpm, int mistakes) {}
 
+  record DueCheck(int lesson, String skill, LocalDate due) {}
+
+  record PracticeSuggestion(int lesson, String skill, LocalDate missedOn) {}
+
+  record TodayPlan(DueCheck check, PracticeSuggestion practice) {}
+
   record Summary(
       LocalDate today,
       LocalDate start,
@@ -42,7 +50,8 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
       String review,
       List<String> gaps,
       int missed,
-      List<Typing> typing) {}
+      List<Typing> typing,
+      TodayPlan plan) {}
 
   static final Map<String, Integer> WEIGHTS =
       Map.of("study", 30, "exercise", 40, "check", 20, "type", 10);
@@ -98,16 +107,8 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
     return skills().stream()
         .map(
             skill -> {
-              List<Integer> checkLessons =
-                  IntStream.range(1, course.lessons().size())
-                      .boxed()
-                      .filter(id -> course.lesson(id).check().skill().equals(skill.name()))
-                      .toList();
-              Integer freshCheck =
-                  checkLessons.stream()
-                      .filter(id -> attempts(id, "check").isEmpty())
-                      .findFirst()
-                      .orElse(null);
+              List<Integer> checkLessons = skillLessons(skill.name());
+              Integer freshCheck = freshCheck(checkLessons);
               var attempts =
                   history.reversed().stream()
                       .filter(a -> a.lesson() > 0)
@@ -135,6 +136,62 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
               return new SkillDetail(skill, checkLessons.getFirst(), freshCheck, attempts);
             })
         .toList();
+  }
+
+  private List<Integer> skillLessons(String skill) {
+    return IntStream.range(1, course.lessons().size())
+        .filter(id -> course.lesson(id).check().skill().equals(skill))
+        .boxed()
+        .toList();
+  }
+
+  private Integer freshCheck(List<Integer> lessons) {
+    return lessons.stream().filter(id -> attempts(id, "check").isEmpty()).findFirst().orElse(null);
+  }
+
+  private DueCheck dueCheck(List<Skill> skills) {
+    for (Skill skill :
+        skills.stream()
+            .filter(s -> s.due() != null && !s.due().isAfter(today))
+            .sorted(Comparator.comparing(Skill::due))
+            .toList()) {
+      Integer lesson = freshCheck(skillLessons(skill.name()));
+      if (lesson != null) {
+        return new DueCheck(lesson, skill.name(), skill.due());
+      }
+    }
+    return null;
+  }
+
+  private PracticeSuggestion practiceSuggestion() {
+    var followedBySuccess = new HashSet<String>();
+    var finishedExercises = new HashSet<Integer>();
+    for (Attempt attempt : history) {
+      if (attempt.stage().equals("exercise") && attempt.correct()) {
+        finishedExercises.add(attempt.lesson());
+      }
+    }
+    for (Attempt attempt : history.reversed()) {
+      if (attempt.lesson() == 0
+          || attempt.day().isBefore(today.minusDays(6))
+          || !(attempt.stage().equals("exercise") || attempt.stage().equals("check"))) {
+        continue;
+      }
+      String skill = course.lesson(attempt.lesson()).check().skill();
+      if (attempt.correct()) {
+        followedBySuccess.add(skill);
+      } else if (!attempt.answer().equals("help") && !followedBySuccess.contains(skill)) {
+        if (!finishedExercises.contains(attempt.lesson())) {
+          return new PracticeSuggestion(attempt.lesson(), skill, attempt.day());
+        }
+        for (int lesson : skillLessons(skill)) {
+          if (!finishedExercises.contains(lesson)) {
+            return new PracticeSuggestion(lesson, skill, attempt.day());
+          }
+        }
+      }
+    }
+    return null;
   }
 
   Summary summary() {
@@ -189,6 +246,7 @@ record Progress(Course course, LocalDate today, List<Attempt> history) {
         review,
         gaps,
         missed,
-        List.of(typing("type", "English"), typing("code", "SQL")));
+        List.of(typing("type", "English"), typing("code", "SQL")),
+        new TodayPlan(dueCheck(skills), practiceSuggestion()));
   }
 }

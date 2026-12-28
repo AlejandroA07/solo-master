@@ -329,6 +329,12 @@ p {
 .hero + .grid {
   margin-top: 23px;
 }
+.today-practice {
+  margin-block: 16px;
+}
+.today-practice h2 {
+  margin-bottom: 6px;
+}
 .card,
 dialog {
   background: var(--surface);

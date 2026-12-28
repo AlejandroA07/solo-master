@@ -13,6 +13,9 @@ The existing Research and Inbox pages remain available. Java and Spring Boot are
 Open **Skills** to see your SQL attempts, independent passes and next review dates.
 Developer Labs results appear there as practice results.
 
+**Today** puts an available due independent check first and can suggest a practice exercise
+from an unresolved mistake in the last seven days.
+
 ## Research inbox
 
 Set `SOLOMASTER_VAULT_PATH` to your Obsidian vault. Save articles with Obsidian Web Clipper directly under

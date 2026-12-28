@@ -131,7 +131,9 @@ function routine() {
     )
     .join('')}</section>`;
 }
-function home() {
+function home(adaptive = false) {
+  const check = adaptive ? summary.plan.check : null;
+  const practice = adaptive ? summary.plan.practice : null;
   const finished = day.percent === 100,
     preview = lesson.id === 0,
     action = finished
@@ -150,10 +152,20 @@ function home() {
     ? 'Welcome back. Start with a short review, then pick up where you left off.'
     : lesson.subtitle;
   return (
-    heading(lesson.id === summary.current ? 'Today' : period(lesson.id), today) +
+    heading(adaptive || lesson.id === summary.current ? 'Today' : period(lesson.id), today) +
     `<section class="hero"><div><div class="kicker"><i></i> SQL basics <span> / </span> ${period(day.id)}</div>
-    <h2>${finished ? 'Daily goal complete' : escape(day.title)}</h2><p>${finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
-    <div class="actions">${button(action + ' ' + icon('arrow'), link(nextStage()))}${button(icon('type') + ' Just type', link('typing'), 'ghost')}</div></div>${ring(day.percent)}</section>
+    <h2>${check ? 'Review ' + escape(check.skill.toLowerCase()) : finished ? 'Daily goal complete' : escape(day.title)}</h2>
+    <p>${check ? `Due ${date(check.due)}. Try a fresh check before opening practice.`
+        : finished ? 'You finished all four activities. Review what you learned or try a longer challenge.' : escape(sub)}</p>
+    <div class="actions">
+      ${check ? button('Start independent check ' + icon('arrow'), link('review', check.lesson)) : ''}
+      ${button(action + ' ' + icon('arrow'), link(nextStage()), check ? 'soft' : 'primary')}
+      ${button(icon('type') + ' Just type', link('typing'), 'ghost')}
+    </div></div>${ring(day.percent)}</section>
+    ${practice ? `<section class="card today-practice"><h2>Suggested practice</h2>
+      <p>Revisit ${escape(practice.skill.toLowerCase())} after a missed answer on ${date(practice.missedOn)}.</p>
+      ${button('Practise ' + escape(summary.days[practice.lesson].title.toLowerCase()), link('exercise', practice.lesson), 'soft')}
+    </section>` : ''}
     <div class="grid">${routine()}${courseCard()}</div>
     <div class="bottom">${preview ? 'Warm-up progress stays separate from your seven-day course.' : day.id === 8 ? 'Follow-up practice keeps your course history intact.' : 'Extra practice is optional and keeps your daily goal at 100%.'}
     ${button('Go further · +20 min ' + icon('arrow'), link('extra'), 'plain')}</div>`
@@ -409,7 +421,9 @@ async function answer(stage, help) {
   feedback.innerHTML = `<div class="example ${good ? 'success' : ''}"><strong>${good ? 'Correct' + (result.helped ? ' · practice' : '') : help ? 'Worked example' : 'Try once more'}</strong>
     <p>${escape(result.explanation)}</p>
     ${result.checklist.length ? '<b>Check your explanation</b><ul>' + result.checklist.map((item) => '<li>' + escape(item) + '</li>').join('') + '</ul><p>Now say it again in your own words.</p>' : ''}</div>
-    <div class="actions">${good ? follow() : '<button class="btn soft" id="retry">Back to the choices</button>'}</div>`;
+    <div class="actions">${good ? (currentPage === 'review' ? button('Back to Today', '#today') : follow())
+      : '<button class="btn soft" id="retry">Back to the choices</button>'
+        + (currentPage === 'review' ? button('Back to Today', '#today', 'plain') : '')}</div>`;
   if (good) {
     form.querySelectorAll('button,input').forEach((el) => (el.disabled = true));
     $('.lesson progress').value = day.percent;
@@ -757,7 +771,7 @@ async function render() {
   if (modal.open) modal.close();
   const draftRoute = location.hash.match(/^#(drafts|draft-practice)(?:\/([1-9]\d{0,14}))?$/);
   const [, page, id] = draftRoute || location.hash.match(
-    /^#(today|day|study|exercise|check|typing|lab-typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
+    /^#(today|day|study|exercise|check|review|typing|lab-typing|type|code|week|skills|extra|finish|notes|words|word)(?:\/([0-8]))?$/,
   ) || ['', 'today'];
   currentPage = page;
   main.inert = true;
@@ -780,7 +794,7 @@ async function render() {
         section
       ] + ' · Solo Master';
     const views = {
-      today: home,
+      today: () => home(true),
       day: home,
       week,
       skills: () => skillMap(id),
@@ -789,6 +803,7 @@ async function render() {
       study,
       exercise: () => exercise('exercise'),
       check: () => exercise('check'),
+      review: () => exercise('check'),
       extra,
       finish,
       notes,
@@ -814,11 +829,12 @@ async function render() {
           if (currentPage === 'study') location.hash = link(nextStage());
         });
     if ($('#problem')) {
+      const stage = page === 'review' ? 'check' : page;
       $('#problem').onsubmit = (e) => {
         e.preventDefault();
-        guard(e.submitter, () => answer(page, false));
+        guard(e.submitter, () => answer(stage, false));
       };
-      $('#help').onclick = (e) => guard(e.currentTarget, () => answer(page, true));
+      $('#help').onclick = (e) => guard(e.currentTarget, () => answer(stage, true));
     }
     if (page === 'words') bindWords();
     if (page === 'extra') bindBuilder();
