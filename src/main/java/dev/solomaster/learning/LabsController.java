@@ -12,12 +12,16 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /** Lab files are for the single local learner, behind the existing Learning request filters. */
 @Controller
 public class LabsController {
   private static final String FILES = "/learning/api/labs/overnight-jobs/files";
   private static final String CHECK = "/learning/api/labs/overnight-jobs/check/{checkpoint}";
+  private static final String HISTORY = "/learning/api/labs/overnight-jobs/history/{checkpoint}";
+  private static final String RESUME = "/learning/api/labs/overnight-jobs/resume";
   private final LabFiles files;
   private final LabChecks checks;
 
@@ -66,9 +70,30 @@ public class LabsController {
     return ResponseEntity.ok(checks.run(LabChecks.Checkpoint.fromKey(checkpoint)));
   }
 
-  @ExceptionHandler(IllegalArgumentException.class)
+  @GetMapping(HISTORY)
+  ResponseEntity<LabChecks.History> history(
+      @PathVariable String checkpoint, @RequestParam(required = false) Long before) {
+    return ResponseEntity.ok(checks.history(LabChecks.Checkpoint.fromKey(checkpoint), before));
+  }
+
+  @GetMapping(RESUME)
+  ResponseEntity<LabChecks.Resume> resume() {
+    var result = checks.resume();
+    return result == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(result);
+  }
+
+  @PostMapping(RESUME + "/{checkpoint}")
+  ResponseEntity<Void> remember(@PathVariable String checkpoint, HttpServletRequest request) {
+    if (request.getQueryString() != null || request.getContentLengthLong() != 0) {
+      return ResponseEntity.badRequest().build();
+    }
+    checks.remember(LabChecks.Checkpoint.fromKey(checkpoint));
+    return ResponseEntity.noContent().build();
+  }
+
+  @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})
   ResponseEntity<String> invalidCheckpoint() {
-    return ResponseEntity.badRequest().body("Choose Single alert or Morning report.");
+    return ResponseEntity.badRequest().body("Check the lab checkpoint and try again.");
   }
 
   @ExceptionHandler(DataAccessException.class)

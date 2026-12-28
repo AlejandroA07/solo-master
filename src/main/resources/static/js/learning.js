@@ -259,7 +259,8 @@ async function skillMap(selected) {
   }).join('');
   return heading('SQL skill map', 'Your SQL practice, independent reviews and lab results.')
     + `<div class="stack">${cards}<section class="card"><h2>Developer Labs</h2>
-      <p>These are practice results from your saved queries.</p>${labRows}</section></div>`;
+      <p>These are practice results from your saved queries.</p>${labRows}
+      <div class="actions">${button('Resume lab', '/learning/labs', 'soft')}</div></section></div>`;
 }
 
 const draftLabels = { draft: 'Needs review', approved: 'Approved practice', rejected: 'Rejected' };

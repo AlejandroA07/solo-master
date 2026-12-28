@@ -1,5 +1,7 @@
 const FILES_URL = '/learning/api/labs/overnight-jobs/files';
 const CHECK_URL = '/learning/api/labs/overnight-jobs/check/';
+const HISTORY_URL = '/learning/api/labs/overnight-jobs/history/';
+const RESUME_URL = '/learning/api/labs/overnight-jobs/resume';
 const prepareButton = document.querySelector('#prepare-lab');
 const statusMessage = document.querySelector('#labs-status');
 const locations = document.querySelector('#lab-locations');
@@ -14,6 +16,10 @@ const checkStatus = document.querySelector('#lab-check-status');
 const checkVersion = document.querySelector('#lab-check-version');
 const checkScenarios = document.querySelector('#lab-check-scenarios');
 const queryHint = document.querySelector('#lab-query-hint');
+const historyPanel = document.querySelector('#lab-history');
+const historyStatus = document.querySelector('#lab-history-status');
+const historyAttempts = document.querySelector('#lab-history-attempts');
+const olderChecks = document.querySelector('#older-lab-checks');
 const handover = document.querySelector('#lab-handover');
 const handoverText = document.querySelector('#handover-text');
 const handoverStatus = document.querySelector('#handover-status');
@@ -23,6 +29,8 @@ const copyHandover = document.querySelector('#copy-handover');
 const example = document.querySelector('#handover-example');
 const handovers = { alert: { text: '' }, report: { text: '' } };
 const checks = { alert: {}, report: {} };
+const histories = { alert: { attempts: [] }, report: { attempts: [] } };
+let resumeWrites = Promise.resolve();
 let files;
 let checkpoint;
 
@@ -104,6 +112,64 @@ function renderCheck() {
     .map(scenarioItem));
 }
 
+function historyItem(entry, state) {
+  const item = document.createElement('li');
+  const details = document.createElement('details');
+  const heading = document.createElement('summary');
+  const summary = document.createElement('p');
+  const scenarios = document.createElement('ul');
+  const label = entry.outcome.status === 'passed' ? 'Passed' : 'Needs work';
+  const version = entry.matchesSavedQuery ? 'Matches saved SQL' : 'Different saved version';
+  heading.textContent = `${new Date(entry.checkedAt).toLocaleString()} · ${label} · ${version}`;
+  summary.textContent = entry.outcome.message;
+  scenarios.append(...entry.outcome.scenarios.map(scenarioItem));
+  details.append(heading, summary, scenarios);
+  details.open = Boolean(state.openAttempts?.has(entry.id));
+  details.addEventListener('toggle', () => {
+    state.openAttempts ??= new Set();
+    if (details.open) state.openAttempts.add(entry.id);
+    else state.openAttempts.delete(entry.id);
+  });
+  item.append(details);
+  return item;
+}
+
+function renderHistory() {
+  const state = histories[checkpoint];
+  historyStatus.textContent = state.loading ? 'Loading checks…'
+    : state.error || (state.loaded && !state.attempts.length ? 'No completed checks yet.' : '');
+  historyAttempts.replaceChildren(...state.attempts.map((entry) => historyItem(entry, state)));
+  olderChecks.hidden = state.before == null;
+  olderChecks.disabled = Boolean(state.loading);
+}
+
+async function loadHistory(key, older = false) {
+  const state = histories[key];
+  const revision = (state.revision || 0) + 1;
+  state.revision = revision;
+  state.loading = true;
+  state.error = '';
+  if (checkpoint === key) renderHistory();
+  try {
+    const url = HISTORY_URL + key + (older ? '?before=' + state.before : '');
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('History unavailable');
+    const { attempts, before } = await response.json();
+    if (state.revision === revision) {
+      state.attempts = older ? state.attempts.concat(attempts) : attempts;
+      state.before = before;
+      state.loaded = true;
+    }
+  } catch {
+    if (state.revision === revision) state.error = 'Could not load check history. Try opening it again.';
+  } finally {
+    if (state.revision === revision) {
+      state.loading = false;
+      if (checkpoint === key) renderHistory();
+    }
+  }
+}
+
 async function loadCheck(key, run = false) {
   const state = checks[key];
   if (state.running || (!run && state.loaded)) return;
@@ -120,6 +186,10 @@ async function loadCheck(key, run = false) {
     if (state.revision === revision) {
       state.result = result;
       state.loaded = true;
+      if (run && result?.checkedAt) {
+        histories[key].loaded = false;
+        if (checkpoint === key && historyPanel.open) loadHistory(key);
+      }
     }
   } catch {
     if (state.revision === revision) state.error = 'Could not open the check result. Try again.';
@@ -149,13 +219,47 @@ function selectCheckpoint() {
     hint.hidden = hint.dataset.hint !== checkpoint;
   }
   queryHint.open = Boolean(checks[checkpoint].hintOpen);
+  historyPanel.open = Boolean(histories[checkpoint].open);
   handoverText.value = handovers[checkpoint].text;
   renderHandover();
   renderCheck();
+  renderHistory();
   loadCheck(checkpoint);
+  if (historyPanel.open && !histories[checkpoint].loaded && !histories[checkpoint].loading) {
+    loadHistory(checkpoint);
+  }
   sqliteCommands.textContent = `.headers on\n.mode column\n.read explore.sql\n.read ${checkpoint}.sql`;
   checkCommand.textContent = `node scripts/check-lab.mjs ${checkpoint}`;
   renderPaths();
+}
+
+function rememberCheckpoint() {
+  const key = checkpoint;
+  resumeWrites = resumeWrites.then(() => fetch(RESUME_URL + '/' + key,
+    { method: 'POST', headers: { 'X-Solo-Master': '1' }, body: '' })).catch(() => undefined);
+}
+
+function chooseCheckpoint() {
+  selectCheckpoint();
+  rememberCheckpoint();
+}
+
+async function restoreCheckpoint() {
+  if (location.hash === '#alert' || location.hash === '#report') {
+    rememberCheckpoint();
+    return;
+  }
+  try {
+    const response = await fetch(RESUME_URL);
+    if (!response.ok || response.status === 204) return;
+    const resume = await response.json();
+    if (!location.hash && ['alert', 'report'].includes(resume.checkpoint)) {
+      history.replaceState(null, '', '#' + resume.checkpoint);
+      selectCheckpoint();
+    }
+  } catch {
+    // The ticket can still open at Single alert when storage is unavailable.
+  }
 }
 
 async function loadFiles(prepare = false) {
@@ -182,14 +286,27 @@ async function loadFiles(prepare = false) {
 for (const choice of checkpoints) {
   choice.addEventListener('change', () => {
     history.replaceState(null, '', '#' + choice.value);
-    selectCheckpoint();
+    chooseCheckpoint();
   });
 }
-window.addEventListener('hashchange', selectCheckpoint);
+window.addEventListener('hashchange', chooseCheckpoint);
 prepareButton.addEventListener('click', () => loadFiles(true));
 checkButton.addEventListener('click', () => loadCheck(checkpoint, true));
 queryHint.addEventListener('toggle', () => {
   checks[checkpoint].hintOpen = queryHint.open;
+});
+historyPanel.addEventListener('toggle', () => {
+  const state = histories[checkpoint];
+  state.open = historyPanel.open;
+  if (state.open && !state.loaded && !state.loading) loadHistory(checkpoint);
+});
+olderChecks.addEventListener('click', () => loadHistory(checkpoint, true));
+
+window.addEventListener('focus', () => {
+  if (checks[checkpoint].running) return;
+  checks[checkpoint].loaded = false;
+  loadCheck(checkpoint);
+  if (historyPanel.open) loadHistory(checkpoint);
 });
 
 handoverText.addEventListener('input', () => {
@@ -261,4 +378,5 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 }
 
 selectCheckpoint();
+restoreCheckpoint();
 loadFiles();

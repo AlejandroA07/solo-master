@@ -61,6 +61,11 @@ Open **Inspect rows** to compare expected and returned rows for a failed scenari
 repository root, `node scripts/check-lab.mjs alert` and `node scripts/check-lab.mjs report` use the
 same checker and saved results. Set `SOLOMASTER_PORT` when the running app uses a different port.
 
+Open **Check history** to see completed comparisons for the selected assignment and which
+used the currently saved SQL. Open **Resume lab** from **Skills** or return to **Labs** to pick
+up where you left off. The upgrade keeps each checkpoint's last saved comparison, and subsequent
+checks build its history.
+
 The checker needs Python 3.11 or later with an SQLite build that supports a hard heap limit and
 the native macOS sandbox. Set `SOLOMASTER_LABS_PYTHON` to an absolute Python path if the checker
 doesn't find a suitable interpreter. Manual practice in DBeaver or Terminal works independently.

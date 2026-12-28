@@ -26,6 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class LabChecksTests {
   private static final String CHECK = "/learning/api/labs/overnight-jobs/check/";
+  private static final String HISTORY = "/learning/api/labs/overnight-jobs/history/";
+  private static final String RESUME = "/learning/api/labs/overnight-jobs/resume";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @LocalServerPort int port;
@@ -41,7 +43,9 @@ class LabChecksTests {
 
   @BeforeEach
   void reset() throws IOException {
+    db.sql("DELETE FROM learning_lab_attempt").update();
     db.sql("DELETE FROM learning_lab_check").update();
+    db.sql("DELETE FROM learning_lab_resume").update();
     Files.createDirectories(solution("report").getParent());
     Files.deleteIfExists(solution("report"));
   }
@@ -66,6 +70,33 @@ class LabChecksTests {
       assertThat(outcome(denied).get("status").asString()).isEqualTo("unreadable");
       assertThat(denied.body()).doesNotContain(outside.toString());
       assertThat(send(client, request("report").GET()).statusCode()).isEqualTo(204);
+    }
+  }
+
+  @Test
+  void remembersAnAuthorizedCheckpointAndRejectsOtherInput() throws Exception {
+    try (var client = HttpClient.newHttpClient()) {
+      assertThat(send(client, endpoint(RESUME).GET()).statusCode()).isEqualTo(204);
+      assertThat(
+              send(client, endpoint(RESUME + "/report").POST(HttpRequest.BodyPublishers.noBody()))
+                  .statusCode())
+          .isEqualTo(403);
+      assertThat(
+              send(client, emptyPost(RESUME + "/alert").header("Origin", "https://foreign.example"))
+                  .statusCode())
+          .isEqualTo(403);
+      assertThat(send(client, emptyPost(RESUME + "/report?path=elsewhere")).statusCode())
+          .isEqualTo(400);
+      assertThat(send(client, emptyPost(RESUME + "/invalid")).statusCode()).isEqualTo(400);
+      assertThat(send(client, emptyPost(RESUME + "/report")).statusCode()).isEqualTo(204);
+      assertThat(
+              JSON.readTree(send(client, endpoint(RESUME).GET()).body())
+                  .get("checkpoint")
+                  .asString())
+          .isEqualTo("report");
+      assertThat(send(client, endpoint(HISTORY + "report?before=0").GET()).statusCode())
+          .isEqualTo(400);
+      assertThat(send(client, endpoint(HISTORY + "invalid").GET()).statusCode()).isEqualTo(400);
     }
   }
 
@@ -109,6 +140,23 @@ class LabChecksTests {
       var saved = send(client, request("report").GET());
       assertThat(outcome(saved).get("status").asString()).isEqualTo("incorrect");
       assertThat(JSON.readTree(saved.body()).get("changed").asBoolean()).isFalse();
+      var history = JSON.readTree(send(client, endpoint(HISTORY + "report").GET()).body());
+      assertThat(history.at("/attempts/0/outcome/status").asString()).isEqualTo("incorrect");
+      assertThat(history.at("/attempts/0/matchesSavedQuery").asBoolean()).isTrue();
+      assertThat(history.at("/attempts/1/outcome/status").asString()).isEqualTo("passed");
+      assertThat(history.at("/attempts/1/matchesSavedQuery").asBoolean()).isFalse();
+      assertThat(history.get("attempts").size()).isEqualTo(2);
+      assertThat(
+              JSON.readTree(send(client, endpoint(HISTORY + "alert").GET()).body())
+                  .get("attempts")
+                  .size())
+          .isZero();
+      long before = history.at("/attempts/0/id").asLong();
+      var older =
+          JSON.readTree(send(client, endpoint(HISTORY + "report?before=" + before).GET()).body());
+      assertThat(older.get("attempts").size()).isEqualTo(1);
+      assertThat(older.at("/attempts/0/outcome/status").asString()).isEqualTo("passed");
+      assertThat(send(client, emptyPost(RESUME + "/alert")).statusCode()).isEqualTo(204);
 
       var command =
           new ProcessBuilder("node", "scripts/check-lab.mjs", "report").redirectErrorStream(true);
@@ -127,6 +175,11 @@ class LabChecksTests {
       } finally {
         terminal.destroyForcibly();
       }
+      assertThat(
+              JSON.readTree(send(client, endpoint(RESUME).GET()).body())
+                  .get("checkpoint")
+                  .asString())
+          .isEqualTo("report");
     }
   }
 
@@ -135,13 +188,19 @@ class LabChecksTests {
   }
 
   private HttpRequest.Builder request(String checkpoint) {
-    return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + CHECK + checkpoint));
+    return endpoint(CHECK + checkpoint);
   }
 
   private HttpRequest.Builder post(String checkpoint) {
-    return request(checkpoint)
-        .header("X-Solo-Master", "1")
-        .POST(HttpRequest.BodyPublishers.noBody());
+    return emptyPost(CHECK + checkpoint);
+  }
+
+  private HttpRequest.Builder endpoint(String path) {
+    return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+  }
+
+  private HttpRequest.Builder emptyPost(String path) {
+    return endpoint(path).header("X-Solo-Master", "1").POST(HttpRequest.BodyPublishers.noBody());
   }
 
   private static HttpResponse<String> send(HttpClient client, HttpRequest.Builder request)
